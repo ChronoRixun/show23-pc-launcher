@@ -2,6 +2,7 @@
 #include <brand.hpp>
 #include "process.hpp"
 #include <versions/update_fixture.hpp>
+#include <utils/test_instance.hpp>
 
 #include <commctrl.h>
 #include <shellapi.h>
@@ -48,6 +49,7 @@ namespace bootstrap
             return answer::close;
         }
 #endif
+        if (utils::test_instance::current().requested) return answer::close;
         constexpr int wait = 100, prior = 101, retry = 102, folder = 103, release = 104;
         const auto previous_label = L"Start " + widen(previous);
         std::vector<TASKDIALOG_BUTTON> buttons;
@@ -116,7 +118,7 @@ namespace bootstrap
 
     versions::verification check_arrival(const versions::fs::path& folder, bool quiet)
     {
-        if (quiet || versions::fixture::enabled(folder.parent_path().parent_path()))
+        if (quiet || utils::test_instance::active())
             return versions::verify(folder, versions::check_mode::full);
         arrival_check task{folder};
         const handle worker(CreateThread(nullptr, 0, verify_arrival, &task, 0, nullptr));

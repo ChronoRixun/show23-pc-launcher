@@ -9,6 +9,7 @@
 #include <utils/nt.hpp>
 #include <utils/string.hpp>
 #include <utils/properties.hpp>
+#include <utils/test_instance.hpp>
 
 namespace cef
 {
@@ -162,6 +163,13 @@ namespace cef
 
         CefSettings settings;
         settings.no_sandbox = TRUE;
+        const auto test = utils::test_instance::active();
+        if (test)
+        {
+            settings.command_line_args_disabled = TRUE;
+            settings.windowless_rendering_enabled = TRUE;
+            settings.remote_debugging_port = utils::test_instance::current().debug_port;
+        }
         //settings.single_process = TRUE;
         //settings.windowless_rendering_enabled = TRUE;
         //settings.pack_loading_disabled = FALSE;
@@ -187,15 +195,18 @@ namespace cef
         CefBrowserSettings browser_settings;
         //browser_settings.windowless_frame_rate = 60;
 
-        const auto bounds = compute_startup_bounds();
-
+        const auto bounds = test ? startup_bounds{} : compute_startup_bounds();
         CefWindowInfo window_info;
-        window_info.SetAsPopup(nullptr, std::string(brand::name));
-        window_info.bounds.width = bounds.width;
-        window_info.bounds.height = bounds.height;
-        window_info.bounds.x = bounds.x;
-        window_info.bounds.y = bounds.y;
-        window_info.style = WS_POPUP | WS_THICKFRAME | WS_CAPTION | WS_MAXIMIZEBOX | WS_MINIMIZEBOX;
+        if (test) window_info.SetAsWindowless(nullptr);
+        else
+        {
+            window_info.SetAsPopup(nullptr, std::string(brand::name));
+            window_info.bounds.width = bounds.width;
+            window_info.bounds.height = bounds.height;
+            window_info.bounds.x = bounds.x;
+            window_info.bounds.y = bounds.y;
+            window_info.style = WS_POPUP | WS_THICKFRAME | WS_CAPTION | WS_MAXIMIZEBOX | WS_MINIMIZEBOX;
+        }
 
         if (!this->ui_handler_)
         {

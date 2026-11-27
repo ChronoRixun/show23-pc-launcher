@@ -19,6 +19,11 @@ STALE_ID = "9f914a2f32cb60dd"
 BOOTSTRAP_KILL = 111
 
 
+def fixture_flags(top):
+    name = hashlib.sha256(os.fsencode(str(top).casefold())).hexdigest()[:16]
+    return ("-portable", "-test-instance", f"update-{name}", "--update-fixture")
+
+
 def sealed(body):
     contents = body.encode("ascii")
     return contents + f"end {hashlib.sha256(contents).hexdigest()}\n".encode("ascii")
@@ -96,7 +101,7 @@ class Fixture:
             if value:
                 env[f"SHOW23_FIXTURE_{key}"] = value
         before = self.log.read_bytes() if self.log.exists() else b""
-        result = subprocess.run([self.executable, "--update-fixture"], cwd=self.top, env=env, timeout=25)
+        result = subprocess.run([self.executable, *fixture_flags(self.top)], cwd=self.top, env=env, timeout=25)
         after = self.log.read_bytes() if self.log.exists() else b""
         assert after.startswith(before), self.log
         log = after[len(before):].decode("utf-8", errors="replace")

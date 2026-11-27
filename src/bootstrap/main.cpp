@@ -6,6 +6,7 @@
 #include <versions/instance.hpp>
 #include <versions/update_fixture.hpp>
 #include <utils/named_mutex.hpp>
+#include <utils/test_instance.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -519,8 +520,11 @@ namespace bootstrap
         app.executable = path;
         app.root = app.executable.parent_path() / brand::portable_versions_path;
         app.args = parse_arguments();
+        if (utils::test_instance::current().requested && !utils::test_instance::active()) return 2;
         if (app.args.manual) return select_manual_folder(app.root);
         app.fixture_run = fixture::enabled(app.root.parent_path());
+        // A versioned fixture uses its disposable package's real pointer and slot files.
+        if (utils::test_instance::active() && !app.fixture_run) return 2;
 
         const auto already_open = [&]
         {
@@ -560,7 +564,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     catch (...)
     {
         const auto args = bootstrap::parse_arguments();
-        if (args.prepare || args.manual) return 1;
+        if (args.prepare || args.manual || utils::test_instance::current().requested) return 1;
         MessageBoxW(nullptr, L"show23-pc could not read its version records.\nYour games, saves and settings are not affected.",
             L"show23-pc", MB_OK | MB_ICONERROR);
         return 1;

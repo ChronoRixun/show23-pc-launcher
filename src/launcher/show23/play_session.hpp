@@ -58,4 +58,7 @@ namespace show23
     bool local_server_ports_available();
     const char* phase_name(play_phase phase);
     play_result run_play(const play_request& request, const play_options& options);
+#ifdef SHOW23_UPDATE_FIXTURE
+    play_result run_fixture_play(const play_request& request, const play_options& options);
+#endif
 }

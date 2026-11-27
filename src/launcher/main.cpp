@@ -2,6 +2,7 @@
 #include <brand.hpp>
 #include "cef/cef_ui.hpp"
 #include "commands/commands.hpp"
+#include "games/dry_run.hpp"
 #include "show23/shortcuts.hpp"
 #include "updater/launcher_update.hpp"
 #include "versioned_start.hpp"
@@ -26,6 +27,7 @@
 #include <utils/property_keys.hpp>
 #include <utils/io.hpp>
 #include <utils/nt.hpp>
+#include <utils/test_instance.hpp>
 
 #include <crtdbg.h>
 #include <shellapi.h>
@@ -158,7 +160,7 @@ namespace
         commands::register_all_commands(cef_ui);
         const auto& layout = versioned_start::layout();
         cef_ui.create(layout ? layout.release / "ui" : path / "data" / "launcher-ui", "main.html");
-        versioned_start::set_taskbar_target(cef_ui.get_window());
+        if (!utils::test_instance::active()) versioned_start::set_taskbar_target(cef_ui.get_window());
 
         cef::cef_ui::work();
         commands::stop_workers();
@@ -183,6 +185,19 @@ namespace
         const auto args = CommandLineToArgvW(GetCommandLineW(), &count);
         if (!args) return 1;
         const auto release = utils::finally([&] { LocalFree(args); });
+        if (utils::test_instance::active())
+        {
+            // The matrix adds its launcher flags after the manual command's operands.
+            auto remaining = (std::min)(count, 3);
+            for (int i = remaining; i < count; ++i)
+            {
+                const std::wstring_view value(args[i]);
+                if (value == L"-test-instance") { ++i; continue; }
+                if (value == L"-portable" || value == L"--update-fixture") continue;
+                args[remaining++] = args[i];
+            }
+            count = remaining;
+        }
         if (count < 3 || !*args[2]) return error("Choose an install folder.");
         const auto install = std::filesystem::absolute(args[2]).lexically_normal();
         if (!show23::is_local_path(install)) return error("Choose a local install folder.");
@@ -308,7 +323,6 @@ namespace
         utils::io::write_file(data / "fixture-channel.txt",
             release_channel::channel_name(release_source::current_channel()));
         utils::io::write_file(data / ("fixture-confirmed-" + current + ".txt"), layout.folder);
-        if (setting("SHOW23_FIXTURE_SHORTCUTS") == "1") show23::update_shortcuts(false);
         const auto action = setting("SHOW23_FIXTURE_ACTION");
         if (action == "confirm") return 0;
         const auto install = std::filesystem::path(setting("SHOW23_FIXTURE_INSTALL"));
@@ -462,8 +476,19 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
     {
         const utils::nt::library lib{instance};
         const auto executable = lib.get_path();
+        const auto test = utils::test_instance::active();
+        if (utils::test_instance::current().requested && !test) return 2;
+        if (utils::flags::has_flag("dry-run-play")) return games::run_dry_run();
         versioned_start::initialize(executable);
         const auto versioned = static_cast<bool>(versioned_start::layout());
+        if (test)
+        {
+            if (versioned && !is_subprocess() &&
+                !versions::fixture::enabled(versioned_start::layout().versions.parent_path())) return 2;
+            if (!versioned)
+                utils::properties::set_portable_root(executable.parent_path() /
+                    (std::string(brand::portable_root) + utils::test_instance::suffix()));
+        }
         if (!versioned && _wcsicmp(executable.filename().c_str(), std::filesystem::path(brand::slot_executable).c_str()) == 0)
             throw std::runtime_error("Extract the entire release ZIP, then start show23-pc.exe from its top folder.");
         if (utils::flags::has_flag("-manual-play")) return run_manual(manual_action::play);
@@ -486,6 +511,7 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
 
         if (!try_become_singleton())
         {
+            if (test) return 2;
             if (!versions::activate_running_window())
                 MessageBoxW(nullptr, L"show23-pc is already open.", L"show23-pc", MB_OK | MB_ICONINFORMATION);
             return 0;
@@ -496,14 +522,17 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
         enable_dpi_awareness();
 
 #if defined(DEBUG)
-        AllocConsole();
-        FILE* fp;
-        freopen_s(&fp, "CONOUT$", "w", stdout);
-        freopen_s(&fp, "CONOUT$", "w", stderr);
-        printf("Debug console enabled\n");
+        if (!test)
+        {
+            AllocConsole();
+            FILE* fp;
+            freopen_s(&fp, "CONOUT$", "w", stdout);
+            freopen_s(&fp, "CONOUT$", "w", stderr);
+            printf("Debug console enabled\n");
+        }
 #endif
 
-        if (!versioned) remove_previous_data_root();
+        if (!test && !versioned) remove_previous_data_root();
 
         // Persistent equivalent of -offline, settable from the Settings page.
         if (utils::properties::load(property_keys::OFFLINE_MODE) == "true") utils::flags::add_flag("offline");
@@ -511,6 +540,7 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
 #ifdef SHOW23_UPDATE_FIXTURE
         if (utils::flags::has_flag("-update-fixture")) return run_update_fixture(path);
 #endif
+        if (test) utils::flags::add_flag("offline");
         try { if (versioned_start::unlocked()) show23::update_shortcuts(false); }
         catch (...) { printf("Error creating shortcuts\n"); }
 
@@ -528,11 +558,18 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
             return 1;
         }
 #endif
+        if (utils::test_instance::current().requested)
+        {
+            if (utils::test_instance::active() && !versioned_start::layout())
+                utils::io::write_file(utils::properties::get_appdata_path() / "test-error.txt", e.what());
+            return 1;
+        }
         MessageBoxA(nullptr, e.what(), "ERROR", MB_ICONERROR);
     }
     catch (...)
     {
-        MessageBoxA(nullptr, "An unknown error occurred", "ERROR", MB_ICONERROR);
+        if (!utils::test_instance::current().requested)
+            MessageBoxA(nullptr, "An unknown error occurred", "ERROR", MB_ICONERROR);
     }
 
     return 1;

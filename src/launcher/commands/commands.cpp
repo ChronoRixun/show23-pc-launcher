@@ -23,6 +23,7 @@
 #include <utils/properties.hpp>
 #include <utils/property_keys.hpp>
 #include <utils/string.hpp>
+#include <utils/test_instance.hpp>
 #include <shellapi.h>
 #include <chrono>
 #include <map>
@@ -111,6 +112,9 @@ namespace commands
             {
                 std::map<std::string_view, game_session> entries;
                 entries.try_emplace(games::show23.key, games::show23);
+#ifdef SHOW23_UPDATE_FIXTURE
+                if (utils::test_instance::active()) entries.try_emplace(games::fixture.key, games::fixture);
+#endif
                 return entries;
             }();
             return games_by_key;
@@ -213,21 +217,22 @@ namespace commands
             });
         }
 
-        std::filesystem::path bundle_root()
+        std::filesystem::path bundle_root(const games::game_descriptor& game = games::show23)
         {
+            if (&game != &games::show23) return utils::properties::get_appdata_path() / "fixture-bundle";
             const auto& layout = versioned_start::layout();
             return layout ? layout.release : utils::properties::get_appdata_path();
         }
 
-        bool prepare_runtime(const std::filesystem::path& install)
+        bool prepare_runtime(const std::filesystem::path& install, const games::game_descriptor& game)
         {
             if (!versioned_start::unlocked()) return false;
-            return parts::stage_bundled_runtime(bundle_root(), install, launcher_update::running_version());
+            return parts::stage_bundled_runtime(bundle_root(game), install, launcher_update::running_version());
         }
 
-        parts::runtime_check inspect_play_runtime(const show23::fs::path& install)
+        parts::runtime_check inspect_play_runtime(const show23::fs::path& install, const games::game_descriptor& game)
         {
-            return parts::inspect_bundled_runtime(bundle_root(), install, launcher_update::running_version());
+            return parts::inspect_bundled_runtime(bundle_root(game), install, launcher_update::running_version());
         }
 
         void game_session::verify_runtime_for(const show23::fs::path& install)
@@ -241,7 +246,7 @@ namespace commands
                 runtime_worker = std::jthread([this, install]
                 {
                     parts::runtime_check checked;
-                    try { checked = inspect_play_runtime(install); }
+                    try { checked = inspect_play_runtime(install, descriptor); }
                     catch (...) { checked.message = "Could not verify the runtime files."; }
                     std::lock_guard lock(verify.mutex);
                     runtime_status = std::move(checked);
@@ -508,7 +513,7 @@ namespace commands
                     try
                     {
                         const auto version = launcher_update::running_version();
-                        const auto bundle = bundle_root();
+                        const auto bundle = bundle_root(descriptor);
                         error = action ? parts::change_runtime(bundle, install, version, *action, target) :
                             parts::repair_bundled_runtime(bundle, install, version);
                         checked = parts::inspect_bundled_runtime(bundle, install, version);
@@ -528,7 +533,11 @@ namespace commands
 
         void game_session::register_game(cef::cef_ui& ui)
         {
-            ui.add_command("get-show23", [this](const auto&, rapidjson::Document& response)
+            const auto command = [this](const char* show23, const char* fixture)
+            {
+                return &descriptor == &games::show23 ? show23 : fixture;
+            };
+            ui.add_command(command("get-show23", "get-fixture"), [this](const auto&, rapidjson::Document& response)
             {
                 const auto install = descriptor.install_folder();
                 const auto game = install ? descriptor.inspect(*install) : show23::game_presence{};
@@ -548,11 +557,11 @@ namespace commands
                 write_game_status(response, install, game, status, first_start);
             });
 
-            ui.add_command("repair-runtime", [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command("repair-runtime", "repair-fixture-runtime"), [this](const auto&, rapidjson::Document& response)
             {
                 response.SetBool(start_runtime_change(std::nullopt, {}));
             });
-            ui.add_command("change-runtime", [this](const auto& value, rapidjson::Document& response)
+            ui.add_command(command("change-runtime", "change-fixture-runtime"), [this](const auto& value, rapidjson::Document& response)
             {
                 const auto operation = string(value, "operation");
                 const auto target = string(value, "version");
@@ -564,7 +573,7 @@ namespace commands
                 response.SetBool(start_runtime_change(operation == "update" ? parts::runtime_change::update :
                     parts::runtime_change::rollback, target));
             });
-            ui.add_command("get-runtime-repair", [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command("get-runtime-repair", "get-fixture-runtime-repair"), [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 response.SetObject();
@@ -574,7 +583,7 @@ namespace commands
                 response.AddMember("error", json(repair_error, a), a);
             });
 
-            ui.add_command("setup-show23", [this](const rapidjson::Value& value, rapidjson::Document& response)
+            ui.add_command(command("setup-show23", "setup-fixture"), [this](const rapidjson::Value& value, rapidjson::Document& response)
             {
                 const auto kind = string(value, "kind");
                 if (kind != "package" && kind != "folder")
@@ -630,8 +639,8 @@ namespace commands
                                 const auto install = descriptor.install_folder();
                                 if (install)
                                 {
-                                    prepare_runtime(*install);
-                                    checked = inspect_play_runtime(*install);
+                                    prepare_runtime(*install, descriptor);
+                                    checked = inspect_play_runtime(*install, descriptor);
                                 }
                             }
                             catch (...) { checked.message = "Could not verify the runtime files."; }
@@ -655,13 +664,13 @@ namespace commands
                 }
             });
 
-            ui.add_command("get-setup-inputs", [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command("get-setup-inputs", "get-fixture-setup"), [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 write_setup(response, setup_result, setup_busy);
             });
 
-            ui.add_command("cancel-setup", [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command("cancel-setup", "cancel-fixture-setup"), [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 const bool accepted = setup_busy && setup_result.can_cancel;
@@ -669,14 +678,14 @@ namespace commands
                 response.SetBool(accepted);
             });
 
-            ui.add_command("remove-game-copy", [this](const auto&, rapidjson::Document& response)
+            if (&descriptor == &games::show23) ui.add_command("remove-game-copy", [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 const auto install = descriptor.install_folder();
                 response.SetBool(!setup_busy && !verify.busy && !runtime_worker_busy && !play_active() && !importing_cards && install && show23::remove_game_copy(*install));
             });
 
-            ui.add_command("play-show23", [this](const auto& value, rapidjson::Document& response)
+            ui.add_command(command("play-show23", "play-fixture"), [this](const auto& value, rapidjson::Document& response)
             {
                 using enum show23::play_phase;
                 std::lock_guard lock(verify.mutex);
@@ -703,10 +712,10 @@ namespace commands
                             if (install && game.state == show23::record_state::ready)
                             {
                                 outcome = {"runtime"};
-                                if (!prepare_runtime(*install))
+                                if (!prepare_runtime(*install, descriptor))
                                 {
                                     if (parts::runtime_in_use(*install)) outcome = {"runtimeInUse"};
-                                    else outcome.log = inspect_play_runtime(*install).message;
+                                    else outcome.log = inspect_play_runtime(*install, descriptor).message;
                                 }
                                 else
                                 {
@@ -757,7 +766,7 @@ namespace commands
                 }
             });
 
-            ui.add_command("get-play", [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command("get-play", "get-fixture-play"), [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 response.SetObject();
@@ -768,7 +777,7 @@ namespace commands
                 response.AddMember("log", json(last_play.log, a), a);
             });
 
-            ui.add_command("stop-play", [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command("stop-play", "stop-fixture-play"), [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 const auto active = play_active();
@@ -780,7 +789,7 @@ namespace commands
                 response.SetBool(active);
             });
 
-            ui.add_command("verify-show23", [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command("verify-show23", "verify-fixture"), [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 response.SetBool(false);
@@ -803,7 +812,12 @@ namespace commands
                         }
                         catch (...) { findings.push_back({"verify.record", show23::finding_state::failed, {}}); }
                         std::string outcome;
-                        try { outcome = parts::verify_files(parts::installed()); }
+                        try
+                        {
+                            if (&descriptor == &games::show23) outcome = parts::verify_files(parts::installed());
+                            else if (const auto install = descriptor.install_folder())
+                                outcome = parts::verify_files(parts::read_runtime(*install));
+                        }
                         catch (...) { outcome = "Could not verify the runtime files."; }
                         std::lock_guard finish(verify.mutex);
                         runtime_target.reset();
@@ -820,7 +834,7 @@ namespace commands
                 }
             });
 
-            ui.add_command("get-verify", [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command("get-verify", "get-fixture-verify"), [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 result(response, verify.message);
@@ -841,7 +855,7 @@ namespace commands
     std::optional<game_entry> command_context::get_game_config_from_request(const rapidjson::Value& value) const
     {
         const auto it = sessions().find(string(value, "game"));
-        if (it != sessions().end()) return game_entry{it->second.descriptor};
+        if (it != sessions().end() && it->second.descriptor.mods) return game_entry{it->second.descriptor};
         return std::nullopt;
     }
 
@@ -850,7 +864,10 @@ namespace commands
         return play_status.load() != show23::play_phase::idle;
     }
 
-    bool play_active() { return sessions().at(games::show23.key).play_active(); }
+    bool play_active()
+    {
+        return std::ranges::any_of(sessions(), [](const auto& entry) { return entry.second.play_active(); });
+    }
     bool card_import_active() { return sessions().at(games::show23.key).importing_cards.load(); }
 
     bool game_session::restart(std::string& error)
@@ -878,7 +895,18 @@ namespace commands
         if (verify_worker.joinable()) verify_worker.join();
     }
 
-    bool restart_launcher(std::string& error) { return sessions().at(games::show23.key).restart(error); }
+    bool restart_launcher(std::string& error)
+    {
+#ifdef SHOW23_UPDATE_FIXTURE
+        if (auto fixture = sessions().find(games::fixture.key);
+            fixture != sessions().end() && fixture->second.play_active())
+        {
+            error = "busy";
+            return false;
+        }
+#endif
+        return sessions().at(games::show23.key).restart(error);
+    }
 
     void stop_workers()
     {
@@ -896,6 +924,15 @@ namespace commands
         auto& session = sessions().at(games::show23.key);
         session.register_game(ui);
         session.register_cards(ui);
+        if (utils::test_instance::active())
+            ui.add_command("get-test-instance", [](const auto&, rapidjson::Document& response)
+            {
+                response.SetString(utils::test_instance::current().name, response.GetAllocator());
+            });
+#ifdef SHOW23_UPDATE_FIXTURE
+        if (auto fixture = sessions().find(games::fixture.key); fixture != sessions().end())
+            fixture->second.register_game(ui);
+#endif
         ui.add_command("confirm-launcher-started", [&ui](const auto&, auto&)
         {
             if (versioned_start::layout() && IsWindowVisible(ui.get_window())) versioned_start::confirm();

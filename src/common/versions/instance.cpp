@@ -1,4 +1,5 @@
 #include "instance.hpp"
+#include <utils/test_instance.hpp>
 #include <Windows.h>
 #include <chrono>
 
@@ -26,6 +27,7 @@ namespace versions
 
     bool activate_running_window()
     {
+        if (utils::test_instance::current().requested) return false;
         const auto deadline = std::chrono::steady_clock::now() + 800ms;
         do
         {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <include/cef_request_handler.h>
+#include <include/cef_render_handler.h>
 
 #define WM_DELAYEDDPICHANGE (WM_USER + 0x123)
 #define LAUNCHER_WINDOW_WIDTH (1380)
@@ -16,7 +17,7 @@
 namespace cef
 {
     class cef_ui_handler : public CefClient, public CefDisplayHandler, public CefLifeSpanHandler, public CefLoadHandler,
-                           public CefContextMenuHandler, public CefDragHandler, public CefRequestHandler
+                           public CefContextMenuHandler, public CefDragHandler, public CefRequestHandler, public CefRenderHandler
     {
     public:
         explicit cef_ui_handler();
@@ -48,6 +49,12 @@ namespace cef
         }
 
         CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+        CefRefPtr<CefRenderHandler> GetRenderHandler() override { return this; }
+        void GetViewRect(CefRefPtr<CefBrowser>, CefRect& rect) override
+        {
+            rect = CefRect(0, 0, LAUNCHER_WINDOW_WIDTH, LAUNCHER_WINDOW_HEIGHT);
+        }
+        void OnPaint(CefRefPtr<CefBrowser>, PaintElementType, const RectList&, const void*, int, int) override {}
         bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request,
                             bool user_gesture, bool is_redirect) override;
         CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser> browser,
@@ -55,6 +62,9 @@ namespace cef
                             bool is_download, const CefString& request_initiator, bool& disable_default_handling) override;
 
         void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
+#ifdef SHOW23_UPDATE_FIXTURE
+        void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int status) override;
+#endif
         void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
 
         bool DoClose(CefRefPtr<CefBrowser> browser) override;

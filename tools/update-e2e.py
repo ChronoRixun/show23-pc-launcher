@@ -33,6 +33,7 @@ REPO = "ChronoRixun/show23-pc-launcher"
 SOURCE = Path(__file__).resolve().parents[1]
 RESEARCH = SOURCE.parents[1]
 PROBES = RESEARCH / "probes/update-e2e"
+fixture_flags = update_e2e_boot.fixture_flags
 
 
 def digest(data):
@@ -114,8 +115,9 @@ class Matrix:
         self.__dict__.update(vars(options))
         self.root = self.work.resolve()
         scopes = [(PROBES / milestone).resolve() for milestone in ("m4", "m5", "m6", "m7")]
+        scopes.append((SOURCE / "build/update-e2e").resolve())
         if not any(scope in self.root.parents for scope in (*scopes, RESEARCH / "probes/engine-switch")):
-            raise ValueError("Choose a new disposable test directory under probes/engine-switch or an updater test milestone.")
+            raise ValueError("Choose a new disposable test directory under build/update-e2e or an existing test scope.")
         self.root.mkdir()
         self.results = []
 
@@ -153,7 +155,6 @@ class Copy:
         self.properties = self.data / "user/properties.json"
         self.bootstrap = self.top / "show23-pc.exe"
         self.initial = initial
-        self.shortcuts = shortcuts
         self.files = release_files(initial, (binary or ctx.old).read_bytes())
         if use_zip:
             require_portable_extraction(BytesIO(make_asset(initial, self.files)), self.top)
@@ -177,11 +178,9 @@ class Copy:
     def start(self, *, port=1, action="confirm", cut=None, expect=0, **extra):
         env = {key: value for key, value in os.environ.items() if not key.upper().startswith("SHOW23_FIXTURE_")}
         env.update(SHOW23_FIXTURE_PORT=str(port), SHOW23_FIXTURE_ACTION=action, **extra)
-        if self.shortcuts:
-            env["SHOW23_FIXTURE_SHORTCUTS"] = "1"
         if cut:
             env["SHOW23_FIXTURE_KILL_AT"] = cut
-        proc = subprocess.run([self.bootstrap, "--update-fixture"], cwd=self.top, env=env,
+        proc = subprocess.run([self.bootstrap, *fixture_flags(self.top)], cwd=self.top, env=env,
                               capture_output=True, timeout=70)
         detail = self.data / "fixture-error.txt"
         assert proc.returncode == expect, (proc.returncode, detail.read_text() if detail.exists() else proc.stderr)
@@ -278,7 +277,6 @@ def update(ctx, case="E2", action="update", shortcuts=False):
     copy = Copy(ctx, case, shortcuts=shortcuts)
     write_files(copy.install, update_e2e_runtime.runtime_files())
     copy.start()
-    before = read_links(copy) if shortcuts else {}
     copy.stage_target(NEW)
     files = release_files(NEW, ctx.new.read_bytes())
     with feed(NEW, files) as (port, requests, manifest):
@@ -298,9 +296,8 @@ def update(ctx, case="E2", action="update", shortcuts=False):
         assert (copy.data / "fixture-restart-blocked.txt").read_text() == "busy"
         evidence["whileSharedLease"] = "Update completed, restart rejected with busy; activated after release."
     if shortcuts:
-        after = read_links(copy)
-        assert before == after
-        evidence["linksBeforeAndAfter"] = list(after.values())
+        assert not list(copy.top.rglob("*.lnk"))
+        evidence["shortcutsSuppressed"] = True
     return evidence
 
 
@@ -377,7 +374,9 @@ def manual_forwarders(ctx):
     # Present an arrival and invoke production --prepare, which may select it as trial,
     # while the manual command must still dispatch to the confirmed current.
     write_files(copy.versions / NEW, release_files(NEW, ctx.new.read_bytes()))
-    prepared = subprocess.run([copy.bootstrap, "--prepare"], cwd=copy.top, text=True, capture_output=True, timeout=20)
+    prepared = subprocess.run([copy.bootstrap, "--prepare", *fixture_flags(copy.top)], cwd=copy.top,
+                              env=dict(os.environ, SHOW23_FIXTURE_PORT="1"),
+                              text=True, capture_output=True, timeout=20)
     assert prepared.returncode == 0 and prepared.stdout.strip() == OLD
     assert f"trial {NEW}\n" in copy.state()
     during = pick()
@@ -387,21 +386,6 @@ def manual_forwarders(ctx):
     after = pick()
     assert after == f"{NEW}:input with spaces"
     return {"fresh": fresh, "duringTrial": during, "after": after, "pointer": copy.state(), **copy.check()}
-
-
-def read_links(copy):
-    root = copy.data / "fixture-shortcuts"
-    links = list(sorted(root.rglob("*.lnk")))
-    assert len(links) == 2, links
-    shell = "$obj = New-Object -ComObject WScript.Shell; $obj.CreateShortcut($env:SHOW23_FIXTURE_LINK).TargetPath"
-    result = {}
-    for link in links:
-        env = dict(os.environ, SHOW23_FIXTURE_LINK=str(link))
-        target = subprocess.check_output(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", shell],
-                                         env=env, text=True, timeout=10)
-        assert Path(target.strip()) == copy.bootstrap
-        result[link.relative_to(root).as_posix()] = target.strip()
-    return result
 
 
 def visible_start(ctx):
@@ -465,7 +449,7 @@ def native_update(ctx):
         env.update(SHOW23_FIXTURE_PORT=str(port), SHOW23_FIXTURE_ACTION=action, SHOW23_FIXTURE_INSTALL=str(target))
         if cut:
             env["SHOW23_FIXTURE_KILL_AT"] = cut
-        run = subprocess.run([top / "show23-pc.exe", "--update-fixture"], cwd=top, env=env,
+        run = subprocess.run([top / "show23-pc.exe", *fixture_flags(top)], cwd=top, env=env,
                              capture_output=True, timeout=120)
         detail = data / "fixture-error.txt"
         assert run.returncode == expect, (run.returncode, expect, detail.read_text() if detail.exists() else run.stderr)
@@ -540,7 +524,7 @@ def run(ctx):
                lambda: update(ctx, "E12", action="lease-update"))
     ctx.record("E13", "Windows manual forwarding selects trial when fresh, then current during and after trial.",
                lambda: manual_forwarders(ctx))
-    ctx.record("E14-shortcuts", "Actual shortcut targets keep the top-level bootstrap across an update.",
+    ctx.record("E14-shortcuts", "A test instance suppresses shortcuts across an update with auto-shortcuts enabled.",
                lambda: update(ctx, "E14-shortcuts", shortcuts=True))
     ctx.record("E14-window", "Normal CEF confirmation, direct-start handoff, foreground restoration and capture.",
                lambda: visible_start(ctx))

@@ -7,6 +7,7 @@
 
 #include <utils/nt.hpp>
 #include <utils/properties.hpp>
+#include <utils/test_instance.hpp>
 
 #ifdef _WIN64
 using number = double;
@@ -145,6 +146,7 @@ namespace cef
         this->browser_list.push_back(browser);
 
         const auto window = browser->GetHost()->GetWindowHandle();
+        if (!window) return;
         this->setup_event_handler(window, true);
         apply_window_style(window);
     }
@@ -168,9 +170,72 @@ namespace cef
         }
     }
 
+#ifdef SHOW23_UPDATE_FIXTURE
+    void cef_ui_handler::OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int status)
+    {
+        if (!utils::test_instance::active() || !frame->IsMain() || status != 200) return;
+        frame->ExecuteJavaScript(R"js((() => {
+            const nav = document.querySelector('.sidebar');
+            const content = document.getElementById('content');
+            if (!nav || !content || document.getElementById('fixture')) return;
+            const tile = document.createElement('button');
+            tile.id = 'fixture';
+            tile.type = 'button';
+            tile.className = 'nav nav-item';
+            tile.textContent = 'Fixture';
+            nav.insertBefore(tile, nav.querySelector('.side-spacer'));
+            const panel = document.createElement('section');
+            panel.id = 'fixture-page';
+            panel.className = 'panel';
+            panel.hidden = true;
+            content.prepend(panel);
+            const status = document.createElement('pre');
+            status.setAttribute('role', 'status');
+            const call = (name, payload) => window.executeCommand(name, payload);
+            for (const [label, command, poll, payload] of [
+                ['Set up', 'setup-fixture', 'get-fixture-setup', {kind: 'folder'}],
+                ['Play', 'play-fixture', 'get-fixture-play'],
+                ['Stop', 'stop-fixture-play', 'get-fixture-play'],
+                ['Verify Files', 'verify-fixture', 'get-fixture-verify'],
+            ]) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn btn-secondary';
+                button.textContent = label;
+                button.addEventListener('click', async () => {
+                    try {
+                        const accepted = await call(command, payload);
+                        let state = accepted;
+                        if (accepted === true || accepted?.busy) {
+                            state = await call(poll);
+                            while (state.busy || (command === 'stop-fixture-play' && state.phase !== 'idle') ||
+                                   (command === 'play-fixture' && !['playing', 'idle'].includes(state.phase))) {
+                                await new Promise(resolve => setTimeout(resolve, 100));
+                                state = await call(poll);
+                            }
+                        }
+                        status.textContent = JSON.stringify(state, null, 2);
+                    } catch (error) {
+                        status.textContent = error.message;
+                    }
+                });
+                panel.append(button);
+            }
+            panel.append(status);
+            tile.addEventListener('click', async () => {
+                panel.hidden = false;
+                status.textContent = JSON.stringify(await call('get-fixture'), null, 2);
+            });
+            nav.addEventListener('click', event => {
+                if (!tile.contains(event.target)) panel.hidden = true;
+            });
+        })())js", frame->GetURL(), 0);
+    }
+#endif
+
     bool cef_ui_handler::DoClose(CefRefPtr<CefBrowser> browser)
     {
-        SetParent(browser->GetHost()->GetWindowHandle(), nullptr);
+        if (const auto window = browser->GetHost()->GetWindowHandle()) SetParent(window, nullptr);
         return false;
     }
 
@@ -247,6 +312,7 @@ namespace cef
                                                    const std::vector<CefDraggableRegion>& regions)
     {
         const auto window = browser->GetHost()->GetWindowHandle();
+        if (!window) return;
 
         this->draggable_regions_ = regions;
         this->update_drag_regions(window);

@@ -11,6 +11,7 @@
 #include <utils/properties.hpp>
 #include <utils/property_keys.hpp>
 #include <utils/string.hpp>
+#include <utils/test_instance.hpp>
 
 
 
@@ -26,6 +27,7 @@ namespace commands::ui_commands
         cef_ui.add_command("browse-folder", [&cef_ui](const auto&, rapidjson::Document& response)
         {
             response.SetNull();
+            if (utils::test_instance::active()) return;
 
             try
             {
@@ -47,6 +49,7 @@ namespace commands::ui_commands
 
         cef_ui.add_command("open-folder", [](const rapidjson::Value& value, auto&)
         {
+            if (utils::test_instance::active()) return;
             if (value.IsObject() && value.HasMember("path") && value["path"].IsString())
             {
                 const auto wide_path = utils::string::convert(value["path"].GetString());
@@ -63,6 +66,7 @@ namespace commands::ui_commands
 
         cef_ui.add_command("open-logs", [](const auto&, auto&)
         {
+            if (utils::test_instance::active()) return;
             auto wide_path = (utils::properties::get_appdata_path() / "data" / "logs").wstring();
             // With a trailing separator: Wine's ShellExecute tries "<name>.exe" first, and the portable data
             // folder "show23-pc" sits beside show23-pc.exe (it started a second launcher).
@@ -93,12 +97,13 @@ namespace commands::ui_commands
 
         cef_ui.add_command("minimize", [&cef_ui](const auto&, auto&)
         {
-            ShowWindow(cef_ui.get_window(), SW_MINIMIZE);
+            if (const auto window = cef_ui.get_window()) ShowWindow(window, SW_MINIMIZE);
         });
 
         cef_ui.add_command("toggle-maximize", [&cef_ui](const auto&, auto&)
         {
             auto* const window = cef_ui.get_window();
+            if (!window) return;
             ShowWindow(window, IsZoomed(window) ? SW_RESTORE : SW_MAXIMIZE);
         });
 
@@ -110,6 +115,7 @@ namespace commands::ui_commands
         cef_ui.add_command("show", [&cef_ui](const auto&, auto&)
         {
             auto* const window = cef_ui.get_window();
+            if (!window) return;
 
             // Preserve the window's current state. SW_SHOWDEFAULT would un-maximize a
             // window that was restored maximized on launch, and clobber the saved flag.
@@ -145,6 +151,7 @@ namespace commands::ui_commands
             };
 
             if (commands::play_active() || commands::card_import_active()) { set_error("busy"); return; }
+            if (utils::test_instance::active()) { set_error("test-instance"); return; }
             const bool to_portable = request.IsObject() && request.HasMember("portable") &&
                                      request["portable"].IsBool() && request["portable"].GetBool();
             if (to_portable == utils::properties::is_portable())
@@ -233,6 +240,7 @@ namespace commands::ui_commands
         // Fresh process with no flags; the stored offline toggle decides the new mode.
         cef_ui.add_command("relaunch", [&cef_ui](const auto&, rapidjson::Document& response)
         {
+            if (utils::test_instance::active()) { response.SetBool(false); return; }
             if (commands::play_active() || commands::card_import_active()) { response.SetBool(false); return; }
             response.SetBool(true);
             if (versioned_start::request_restart()) cef_ui.close_browser();
@@ -245,6 +253,7 @@ namespace commands::ui_commands
 
         cef_ui.add_command("relaunch-online", [&cef_ui](const auto&, rapidjson::Document& response)
         {
+            if (utils::test_instance::active()) { response.SetBool(false); return; }
             if (commands::play_active() || commands::card_import_active()) { response.SetBool(false); return; }
             response.SetBool(true);
             utils::properties::store(property_keys::OFFLINE_MODE, "false");

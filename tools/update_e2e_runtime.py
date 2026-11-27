@@ -14,6 +14,8 @@ import sys
 import time
 from zipfile import ZipFile
 
+from update_e2e_boot import fixture_flags
+
 
 LAUNCHER = "0.1.3-beta.1"
 RUNTIME = (Path(__file__).with_name("release-version.txt")).read_text(encoding="ascii").strip()
@@ -176,7 +178,7 @@ class Fixture:
         env = dict(self.env, SHOW23_FIXTURE_ACTION=action)
         if cut:
             env["SHOW23_FIXTURE_KILL_AT"] = cut
-        process = subprocess.run([self.bootstrap, "--update-fixture"], cwd=self.top, env=env, timeout=30)
+        process = subprocess.run([self.bootstrap, *fixture_flags(self.top)], cwd=self.top, env=env, timeout=30)
         if cut:
             assert process.returncode == CRASH_EXIT and not self.result.exists(), (cut, process.returncode, self.result)
             return process.returncode
@@ -320,7 +322,8 @@ def manual_case(ctx, case_id, port):
     wait_signaled = 0
     children = []
     with (state_dir / "manual.log").open("wb") as log:
-        wrapper = subprocess.Popen([f.wrapper, "--manual-play", f.install, *named_args], cwd=f.top, env=manual_env,
+        wrapper = subprocess.Popen([f.wrapper, "--manual-play", f.install, *named_args, *fixture_flags(f.top)],
+                                   cwd=f.top, env=manual_env,
                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         try:
             stub = observe_manual(wrapper, state_dir)

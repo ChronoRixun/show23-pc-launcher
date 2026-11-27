@@ -3,6 +3,7 @@
 #include "cef/cef_ui.hpp"
 
 #include "support/diagnostics.hpp"
+#include <utils/test_instance.hpp>
 
 namespace commands::support_commands
 {
@@ -29,7 +30,8 @@ namespace commands::support_commands
         cef_ui.add_command("copy-to-clipboard", [&cef_ui](const rapidjson::Value& value, rapidjson::Document& response)
         {
             const bool valid = value.IsObject() && value.HasMember("text") && value["text"].IsString() && value["text"].GetStringLength() <= 65536;
-            set_success(response, valid && support::copy_text(std::string(value["text"].GetString(), value["text"].GetStringLength()), cef_ui.get_window()));
+            set_success(response, valid && !utils::test_instance::active() &&
+                support::copy_text(std::string(value["text"].GetString(), value["text"].GetStringLength()), cef_ui.get_window()));
         });
     }
 }

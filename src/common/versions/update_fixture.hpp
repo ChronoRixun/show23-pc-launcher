@@ -3,6 +3,7 @@
 #include "records.hpp"
 
 #ifdef SHOW23_UPDATE_FIXTURE
+#include <utils/test_instance.hpp>
 #include <Windows.h>
 #include <shellapi.h>
 #include <charconv>
@@ -23,6 +24,7 @@ namespace versions::fixture
 
     static inline bool enabled(const fs::path& data)
     {
+        if (!utils::test_instance::active()) return false;
         const auto port = setting("SHOW23_FIXTURE_PORT");
         unsigned number{};
         const auto converted = std::from_chars(port.data(), port.data() + port.size(), number);

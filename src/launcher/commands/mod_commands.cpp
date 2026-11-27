@@ -9,6 +9,7 @@
 #include <utils/io.hpp>
 #include <utils/nt.hpp>
 #include <utils/string.hpp>
+#include <utils/test_instance.hpp>
 
 #include <thread>
 
@@ -249,6 +250,7 @@ namespace commands::mod_commands
         cef_ui.add_command("browse-file", [&cef_ui](const rapidjson::Value& value, rapidjson::Document& response)
         {
             response.SetNull();
+            if (utils::test_instance::active()) return;
 
             std::vector<utils::com::file_filter> filters{};
             if (value.IsObject() && value.HasMember("filters") && value["filters"].IsArray())

@@ -2,7 +2,7 @@
 #include <brand.hpp>
 #include "shortcuts.hpp"
 #include "versioned_start.hpp"
-#include <versions/update_fixture.hpp>
+#include <utils/test_instance.hpp>
 
 #include <utils/com.hpp>
 #include <utils/finally.hpp>
@@ -35,6 +35,7 @@ namespace show23
 
     shortcut_result update_shortcuts(bool explicit_choice)
     {
+        if (utils::test_instance::active()) return {};
         if (utils::nt::is_wine_environment()) return {};
         if (!explicit_choice && utils::properties::load(property_keys::AUTO_SHORTCUTS) == "false") return {};
 
@@ -69,15 +70,6 @@ namespace show23
             catch (...) { return false; }
         };
 
-#ifdef SHOW23_UPDATE_FIXTURE
-        const auto& layout = versioned_start::layout();
-        if (layout && versions::fixture::enabled(layout.versions.parent_path()))
-        {
-            const auto root = layout.versions.parent_path() / "fixture-shortcuts";
-            return {update(root / "desktop", property_keys::SHORTCUT_CREATED),
-                    update(root / "programs", property_keys::START_MENU_SHORTCUT_CREATED)};
-        }
-#endif
         const auto desktop = utils::com::get_desktop_path();
         const auto programs = utils::com::get_start_menu_programs_path();
         return {update(desktop, property_keys::SHORTCUT_CREATED),

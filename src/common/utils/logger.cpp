@@ -1,6 +1,7 @@
 #include "logger.hpp"
 #include <brand.hpp>
 #include "nt.hpp"
+#include "test_instance.hpp"
 
 #include <fstream>
 #include <mutex>
@@ -38,8 +39,9 @@ namespace utils::logger
             }
             catch (const std::exception&)
             {
-                MessageBoxA(nullptr, "Failed to write to the log file.\nSomething is seriously wrong.",
-                    nullptr, MB_ICONERROR);
+                if (!test_instance::active())
+                    MessageBoxA(nullptr, "Failed to write to the log file.\nSomething is seriously wrong.",
+                        nullptr, MB_ICONERROR);
             }
         }
     }

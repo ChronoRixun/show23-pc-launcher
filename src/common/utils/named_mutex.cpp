@@ -1,11 +1,12 @@
 #include "named_mutex.hpp"
+#include "test_instance.hpp"
 #include <Windows.h>
 
 namespace utils
 {
     named_mutex::named_mutex(const std::string& name)
     {
-        this->handle_ = CreateMutexA(nullptr, FALSE, name.data());
+        this->handle_ = CreateMutexA(nullptr, FALSE, test_instance::object_name(name).c_str());
     }
 
     named_mutex::~named_mutex()

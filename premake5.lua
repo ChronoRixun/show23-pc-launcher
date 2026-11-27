@@ -234,10 +234,12 @@ filter {}
 -- Native unit tests are independent of the browser and exercise synthetic fixtures.
 project "show23-pc-tests"
 dependson {"show23-pc-bootstrap"}
+if _OPTIONS["update-fixture"] then defines {"SHOW23_UPDATE_FIXTURE"} end
 kind "ConsoleApp"
 language "C++"
 files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp", "./src/launcher/versioned_start.cpp",
-       "./src/launcher/games/show23.cpp", "./src/launcher/commands/game_status.cpp",
+       "./src/launcher/games/show23.cpp", "./src/launcher/games/dry_run.cpp", "./src/launcher/games/fixture.cpp",
+       "./src/launcher/commands/game_status.cpp",
        "./src/launcher/updater/versioned_update_files.cpp", "./src/launcher/updater/release_channel.cpp",
        "./src/launcher/updater/release_resolver.cpp", "./src/launcher/updater/part_manifest.cpp",
        "./src/launcher/support/redact.cpp", "./src/launcher/support/report_rules.cpp",
@@ -255,6 +257,14 @@ links {"common"}
 libtomcrypt.import()
 libtommath.import()
 miniz.import()
+
+if _OPTIONS["update-fixture"] then
+    project "dummy-engine"
+    kind "ConsoleApp"
+    language "C"
+    cdialect "C17"
+    files {"tools/dev/native/dummy-engine.c"}
+end
 
 if _ACTION == "vs2022" then
     group "Dependencies"

@@ -86,4 +86,7 @@ namespace games
     };
 
     extern const game_descriptor show23;
+#ifdef SHOW23_UPDATE_FIXTURE
+    extern const game_descriptor fixture;
+#endif
 }

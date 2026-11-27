@@ -7,6 +7,7 @@
 #include <charconv>
 #include <cstdlib>
 #include "finally.hpp"
+#include "test_instance.hpp"
 
 #pragma comment(lib, "ws2_32.lib")
 
@@ -15,6 +16,7 @@ namespace utils::http
 #ifdef SHOW23_UPDATE_FIXTURE
     std::string fixture_origin()
     {
+        if (!test_instance::active()) return {};
         char raw[16]{};
         std::size_t length{};
         if (getenv_s(&length, raw, "SHOW23_FIXTURE_PORT") || length < 2) return {};

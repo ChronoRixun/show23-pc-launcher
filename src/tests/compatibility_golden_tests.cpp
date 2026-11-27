@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include "test.hpp"
 #include "commands/game_status.hpp"
+#include "games/dry_run.hpp"
 #include "show23/play_session.hpp"
 
 #include <rapidjson/writer.h>
@@ -183,4 +184,25 @@ TEST(get_show23_json_matches_028)
     commands::write_game_status(response, install, ready, {damaged, false, false}, false);
     CHECK(json_text(response) ==
         R"({"checkingRuntime":false,"ready":false,"runtimeFresh":false,"runtimeRepairable":true,"runtimeInUse":false,"runtimeUpdateVersion":"","runtimeRollbackVersion":"","runtimeRollbackBlocked":false,"runtimeError":"Damaged runtime.","setUp":true,"gameMissing":false,"installedCopy":true,"firstStart":false,"sourcePath":"C:\\Fixture Install\\data\\games\\CUSA35521\\base","version":"1.21","updated":true,"folder":"C:\\Fixture Install"})");
+}
+
+TEST(show23_dry_run_plan_json)
+{
+    // The fallback plan is fully specified even before an install or its cache exists.
+    const auto install = LR"(C:\Launcher Dry Run Golden)";
+    CHECK(games::dry_run_plan(games::show23, install, "0.2.8") ==
+        R"({"executable":"C:\\Launcher Dry Run Golden\\runtime\\0.2.8\\emulator\\bb-probe.exe",)"
+        R"("arguments":["C:\\Launcher Dry Run Golden\\data\\engine-cache\\CUSA35521\\<cache-key>\\boot-linked.bin","--content-profile",)"
+        R"("C:\\Launcher Dry Run Golden\\data\\engine-cache\\CUSA35521\\<cache-key>\\content.bin","--app0",)"
+        R"("C:\\Launcher Dry Run Golden\\data\\games\\CUSA35521\\base","--user",)"
+        R"("C:\\Launcher Dry Run Golden\\data\\profiles\\default\\engine\\user","--timeout","0","--show23-local-ca",)"
+        R"("C:\\Launcher Dry Run Golden\\data\\profiles\\default\\server\\ca.pem"],)"
+        R"("environment":{"BB_CONFIG":"C:\\Launcher Dry Run Golden\\data\\profiles\\default\\engine\\bbport.ini",)"
+        R"("BB_INPUT_CONFIG":"C:\\Launcher Dry Run Golden\\data\\profiles\\default\\engine\\input.ini",)"
+        R"("BB_GPU_USER_DIR":"C:\\Launcher Dry Run Golden\\data\\profiles\\default\\engine\\user",)"
+        R"("BB_VBLANK_HZ":"0","BB_FPS_LIMIT":"120","BB_PRESENT_MODE":"Mailbox","BB_READBACK_SMALL_BUFFERS":"1",)"
+        R"("BB_READBACK_SMALL_GATE":"1","BB_READBACK_SMALL_MAX":"4096","BB_READBACK_TARGETS":"256x512","BB_UPNP":"0",)"
+        R"("BB_LOG_BUFFER":"1","BB_WINDOW_SIZE":"1920x1080","BB_FULLSCREEN":"0","BB_USER_NAME":"Player",)"
+        R"("TEMP":"C:\\Launcher Dry Run Golden\\data\\logs","TMP":"C:\\Launcher Dry Run Golden\\data\\logs"},)"
+        R"("workingDirectory":"C:\\Launcher Dry Run Golden\\runtime\\0.2.8\\emulator"})" "\n");
 }

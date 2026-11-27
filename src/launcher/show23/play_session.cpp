@@ -7,11 +7,15 @@
 
 #include <iphlpapi.h>
 #include <utils/string.hpp>
+#include <utils/named_mutex.hpp>
+#include <utils/test_instance.hpp>
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <cstddef>
 #include <format>
+#include <mutex>
 #include <regex>
 
 #pragma comment(lib, "iphlpapi.lib")
@@ -189,20 +193,18 @@ namespace show23
         return std::array{"idle", "checking", "preparing", "certificates", "server", "playing", "stopping"}[static_cast<std::size_t>(phase)];
     }
 
-    play_result run_play(const play_request& request, const play_options& options)
+    static play_result run_game(const games::game_descriptor& game, const play_request& request, const play_options& options)
     {
-        activity_lock lock;
-        if (!lock) return {"importOccupied"};
         const auto stopped = [&] { return options.stop && options.stop(); };
         const auto phase = [&](play_phase next) { if (options.phase) options.phase(next); };
         const auto profile = inspect(request.install / "data/profiles/default");
         const auto server_data = inspect(request.install / "data/profiles/default/server");
         const auto logs = inspect(request.install / "data/logs");
-        const auto exe = inspect(request.engine / games::show23.engine_executable, false, true);
-        const auto preparer = inspect(request.engine / games::show23.preparer, false, true);
+        const auto exe = inspect(request.engine / game.engine_executable, false, true);
+        const auto preparer = inspect(request.engine / game.preparer, false, true);
         const auto python = inspect(request.python, false, true);
         const auto script = inspect(request.server, false, true);
-        const auto source = inspect(request.base / games::show23.source_executable, false, true);
+        const auto source = inspect(request.base / game.source_executable, false, true);
         if (!profile.directory || !server_data.directory || !logs.directory ||
             !plain_file(exe) || !plain_file(preparer) || !plain_file(python) || !plain_file(script) || !plain_file(source))
             return {"paths"};
@@ -251,7 +253,7 @@ namespace show23
         static const std::regex cache_name(R"(v[0-9]+-[0-9a-f]{64}-[0-9a-f]{16})");
         if (!read_at(result.pins.back().get(), 0, cache_key) || !std::regex_match(cache_key, cache_name))
             return {"prepareOutput", 0, tail(prepare_log)};
-        const auto cache = request.install / games::show23.engine_cache / cache_key;
+        const auto cache = request.install / game.engine_cache / cache_key;
         const auto boot = inspect(cache / "boot-linked.bin", false, true);
         const auto content = inspect(cache / "content.bin", false, true);
         if (!plain_file(boot) || !boot.length || !plain_file(content) || !content.length)
@@ -324,13 +326,13 @@ namespace show23
         if (stopped()) { server.stop(); return {"stopped"}; }
 
         const auto engine_log = logs.path / ("engine-" + suffix);
-        const auto plan = games::show23.build_launch_plan(request, {exe.path, boot.path, content.path,
+        const auto plan = game.build_launch_plan(request, {exe.path, boot.path, content.path,
             source.path.parent_path(), engine_profile.path, user.path, certificate.path, logs.path});
         child_process engine;
         {
             const auto output = open_log(engine_log, inherit);
             if (!output || !engine.start(plan.executable, plan.directory, plan.arguments, input.get(), output.get(),
-                false, plan.environment, plan.ignored_environment_prefix))
+                utils::test_instance::active(), plan.environment, plan.ignored_environment_prefix))
             {
                 server.stop();
                 return {"engineLaunch"};
@@ -350,4 +352,41 @@ namespace show23
         if (!*code) return {"finished"};
         return {"engineExit", *code, tail(engine_log)};
     }
+
+    play_result run_play(const play_request& request, const play_options& options)
+    {
+        const activity_lock activity;
+        if (!activity) return {"importOccupied"};
+        return run_game(games::show23, request, options);
+    }
+
+#ifdef SHOW23_UPDATE_FIXTURE
+    play_result run_fixture_play(const play_request& request, const play_options& options)
+    {
+        utils::named_mutex activity(games::fixture.activity_mutex);
+        std::unique_lock lock(activity, std::try_to_lock);
+        if (!lock) return {"importOccupied"};
+        auto configured = options;
+        char text[32]{};
+        const auto length = GetEnvironmentVariableA("SHOW23_FIXTURE_SERVER_PORTS", text, sizeof(text));
+        if (length)
+        {
+            if (length >= sizeof(text)) return {"port"};
+            const std::string_view value(text, length);
+            const auto separator = value.find(',');
+            if (separator == value.npos) return {"port"};
+            const std::array fields{value.substr(0, separator), value.substr(separator + 1)};
+            for (std::size_t i = 0; i < fields.size(); ++i)
+            {
+                const auto field = fields[i];
+                auto& port = configured.ports[i];
+                const auto parsed = std::from_chars(field.data(), field.data() + field.size(), port);
+                if (parsed.ec != std::errc{} || parsed.ptr != field.data() + field.size() || port < 1024) return {"port"};
+            }
+            if (configured.ports[0] == configured.ports[1]) return {"port"};
+        }
+        configured.ready_timeout = std::chrono::seconds(10);
+        return run_game(games::fixture, request, configured);
+    }
+#endif
 }
