@@ -48,7 +48,7 @@ namespace show23
 
         const utils::named_mutex& setup_lock()
         {
-            static const utils::named_mutex lock{"show23-pc-game-setup"};
+            static const utils::named_mutex lock{games::show23.setup_mutex};
             return lock;
         }
 
@@ -154,8 +154,8 @@ namespace show23
                 const auto folder = ensure_directory(install / relative);
                 if (folder.error != path_error::none || !folder.directory) return "settings.tree";
             }
-            const auto folder = ensure_directory(install / "data" / "games" / title_id);
-            return atomically_write(folder, "game.json", encode_game(game)) ? nullptr : "settings.record";
+            const auto folder = ensure_directory(game_directory(install));
+            return atomically_write(folder, games::show23.record_file, encode_game(game)) ? nullptr : "settings.record";
         }
     }
 
@@ -366,8 +366,8 @@ namespace show23
                 if (row().state != stage_state::done) return report;
 
                 start(settings);
-                const auto marker = install.path / "manifests" / "game-ready.txt";
-                const auto record = root / "game.json";
+                const auto marker = install.path / games::show23.ready_marker;
+                const auto record = root / games::show23.record_file;
                 const auto manifests = ensure_directory(marker.parent_path());
                 if (manifests.error != path_error::none || !manifests.directory) return fail("settings.tree");
                 const auto abort_publish = [&](const char* error)
@@ -397,7 +397,7 @@ namespace show23
                 add("settings.written", passed);
                 row().state = stage_state::done;
                 start(finish);
-                if (!atomically_write(manifests, marker.filename(), std::string(title_id) + '\n'))
+                if (!atomically_write(manifests, marker.filename(), games::show23.ready_text))
                     return fail("finish.marker");
                 marker_written = true;
                 if (options.remember && !options.remember(install.path)) return fail("finish.remember");
@@ -427,7 +427,7 @@ namespace show23
                         return fail("verify.paths");
                 }
             }
-            const auto marker = install.path / "manifests" / "game-ready.txt";
+            const auto marker = install.path / games::show23.ready_marker;
             if (!clear_marker(marker)) return fail("finish.marker");
 
             game_record game;
@@ -445,7 +445,7 @@ namespace show23
             start(finish);
             {
                 const auto manifests = inspect(marker.parent_path());
-                if (!atomically_write(manifests, marker.filename(), std::string(title_id) + '\n')) return fail("finish.marker");
+                if (!atomically_write(manifests, marker.filename(), games::show23.ready_text)) return fail("finish.marker");
                 try
                 {
                     if (options.remember && !options.remember(install.path))
@@ -480,8 +480,8 @@ namespace show23
         const auto staging = make_staging(install);
         if (staging.empty()) return false;
         publication transaction{staging};
-        const bool moved = transaction.save(install / "manifests" / "game-ready.txt", "ready", false) &&
-            transaction.save(root.path / "game.json", "record", false) &&
+        const bool moved = transaction.save(install / games::show23.ready_marker, "ready", false) &&
+            transaction.save(root.path / games::show23.record_file, "record", false) &&
             transaction.save(root.path / "base", "base", true) &&
             (!current.record->update || transaction.save(root.path / "update", "update", true));
         if (!moved)

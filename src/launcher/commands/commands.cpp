@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include "versioned_start.hpp"
 #include "commands.hpp"
+#include "game_status.hpp"
 #include "mod_commands.hpp"
 #include "support_commands.hpp"
 #include "ui_commands.hpp"
@@ -24,6 +25,7 @@
 #include <utils/string.hpp>
 #include <shellapi.h>
 #include <chrono>
+#include <map>
 #include <thread>
 
 namespace commands
@@ -63,47 +65,73 @@ namespace commands
             std::string message;
             std::vector<show23::finding> findings;
         };
-        task verify;
-        std::jthread verify_worker;
-        bool setup_busy{};
-        std::atomic_bool setup_canceled{};
-        show23::setup_report setup_result;
-        std::jthread setup_worker;
-        std::atomic<show23::play_phase> play_status{show23::play_phase::idle};
-        std::atomic_bool play_stop{};
-        show23::play_result last_play;
-        std::jthread play_worker;
+        struct game_session
+        {
+            explicit game_session(const games::game_descriptor& game) : descriptor(game) {}
+            const games::game_descriptor& descriptor;
 
-        bool runtime_worker_busy{};
-        std::optional<show23::fs::path> runtime_target;
-        parts::runtime_check runtime_status;
-        bool repair_busy{}, repair_success{};
-        std::string repair_error;
-        std::jthread runtime_worker;
+            task verify;
+            std::jthread verify_worker;
+            bool setup_busy{};
+            std::atomic_bool setup_canceled{};
+            show23::setup_report setup_result;
+            std::jthread setup_worker;
+            std::atomic<show23::play_phase> play_status{show23::play_phase::idle};
+            std::atomic_bool play_stop{};
+            show23::play_result last_play;
+            std::jthread play_worker;
 
-        std::atomic_bool importing_cards{};
-        std::atomic_bool cancel_cards{};
-        show23::card_progress card_progress;
-        show23::card_import_result card_result{};
-        std::optional<show23::fs::path> card_target;
-        std::jthread card_worker;
+            bool runtime_worker_busy{};
+            std::optional<show23::fs::path> runtime_target;
+            parts::runtime_check runtime_status;
+            bool repair_busy{}, repair_success{};
+            std::string repair_error;
+            std::jthread runtime_worker;
 
-        const char* card_import_block(const std::optional<show23::fs::path>& install)
+            std::atomic_bool importing_cards{};
+            std::atomic_bool cancel_cards{};
+            show23::card_progress card_progress;
+            show23::card_import_result card_result{};
+            std::optional<show23::fs::path> card_target;
+            std::jthread card_worker;
+
+            const char* card_import_block(const std::optional<show23::fs::path>& install);
+            void register_cards(cef::cef_ui& ui);
+            void register_game(cef::cef_ui& ui);
+            void verify_runtime_for(const show23::fs::path& install);
+            bool start_runtime_change(std::optional<parts::runtime_change> action, std::string target);
+            bool play_active() const;
+            bool restart(std::string& error);
+            void stop_workers();
+        };
+
+        auto& sessions()
+        {
+            static auto games_by_key = []
+            {
+                std::map<std::string_view, game_session> entries;
+                entries.try_emplace(games::show23.key, games::show23);
+                return entries;
+            }();
+            return games_by_key;
+        }
+
+        const char* game_session::card_import_block(const std::optional<show23::fs::path>& install)
         {
             if (utils::flags::has_flag("offline") || utils::properties::load(property_keys::OFFLINE_MODE) == "true")
                 return "offline";
             if (play_active()) return "playing";
             if (setup_busy || verify.busy || runtime_worker_busy) return "busy";
-            if (!install || show23::inspect_game(*install).state != show23::record_state::ready) return "setup";
+            if (!install || descriptor.inspect(*install).state != show23::record_state::ready) return "setup";
             if (runtime_target != install || !runtime_status.ready) return "runtime";
             return nullptr;
         }
 
-        void register_cards(cef::cef_ui& ui)
+        void game_session::register_cards(cef::cef_ui& ui)
         {
-            ui.add_command("get-card-import", [](const auto&, rapidjson::Document& response)
+            ui.add_command("get-card-import", [this](const auto&, rapidjson::Document& response)
             {
-                const auto install = show23::install_folder();
+                const auto install = descriptor.install_folder();
                 std::lock_guard lock(verify.mutex);
                 const auto latest = install ? show23::read_card_status(*install) : std::nullopt;
                 response.SetObject();
@@ -124,10 +152,10 @@ namespace commands
                 if (!card_result.log.empty()) response.AddMember("log", json(utils::string::path_to_utf8(card_result.log), a), a);
             });
 
-            ui.add_command("start-card-import", [](const auto&, rapidjson::Document& response)
+            ui.add_command("start-card-import", [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
-                const auto install = show23::install_folder();
+                const auto install = descriptor.install_folder();
                 if (importing_cards)
                 {
                     response.SetString(rapidjson::StringRef("busy"));
@@ -145,7 +173,7 @@ namespace commands
                 card_result = {};
                 try
                 {
-                    card_worker = std::jthread([install = *install]
+                    card_worker = std::jthread([this, install = *install]
                     {
                         show23::card_import_result outcome{"runtime"};
                         try
@@ -156,7 +184,7 @@ namespace commands
                             if (parts::verify_card_import_runtime(runtime, launcher_update::running_version(), message))
                             {
                                 outcome = show23::import_cards(install, parts::component_folder(runtime, parts::id::server),
-                                    [] { return cancel_cards.load(); }, [](const auto& next)
+                                    [this] { return cancel_cards.load(); }, [this](const auto& next)
                                     {
                                         std::lock_guard lock(verify.mutex);
                                         card_progress = next;
@@ -177,7 +205,7 @@ namespace commands
                 }
             });
 
-            ui.add_command("cancel-card-import", [](const auto&, rapidjson::Document& response)
+            ui.add_command("cancel-card-import", [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 if (importing_cards) cancel_cards = true;
@@ -202,7 +230,7 @@ namespace commands
             return parts::inspect_bundled_runtime(bundle_root(), install, launcher_update::running_version());
         }
 
-        void verify_runtime_for(const show23::fs::path& install)
+        void game_session::verify_runtime_for(const show23::fs::path& install)
         {
             if (runtime_worker_busy || runtime_target == install) return;
             runtime_target = install;
@@ -210,7 +238,7 @@ namespace commands
             runtime_worker_busy = true;
             try
             {
-                runtime_worker = std::jthread([install]
+                runtime_worker = std::jthread([this, install]
                 {
                     parts::runtime_check checked;
                     try { checked = inspect_play_runtime(install); }
@@ -460,10 +488,10 @@ namespace commands
             });
         }
 
-        bool start_runtime_change(std::optional<parts::runtime_change> action, std::string target)
+        bool game_session::start_runtime_change(std::optional<parts::runtime_change> action, std::string target)
         {
             std::lock_guard lock(verify.mutex);
-            const auto install = show23::install_folder();
+            const auto install = descriptor.install_folder();
             if (!install || runtime_target != install || !versioned_start::unlocked() || play_active() ||
                 importing_cards || setup_busy || verify.busy || runtime_worker_busy) return false;
             if (action ? target != (*action == parts::runtime_change::update ? runtime_status.update_version :
@@ -473,7 +501,7 @@ namespace commands
             repair_error.clear();
             try
             {
-                runtime_worker = std::jthread([install = *install, action, target = std::move(target)]
+                runtime_worker = std::jthread([this, install = *install, action, target = std::move(target)]
                 {
                     std::string error;
                     parts::runtime_check checked;
@@ -498,54 +526,33 @@ namespace commands
             return false;
         }
 
-        void register_game(cef::cef_ui& ui)
+        void game_session::register_game(cef::cef_ui& ui)
         {
-            ui.add_command("get-show23", [](const auto&, rapidjson::Document& response)
+            ui.add_command("get-show23", [this](const auto&, rapidjson::Document& response)
             {
-                const auto install = show23::install_folder();
-                response.SetObject();
-                auto& a = response.GetAllocator();
-                const auto game = install ? show23::inspect_game(*install) : show23::game_presence{};
+                const auto install = descriptor.install_folder();
+                const auto game = install ? descriptor.inspect(*install) : show23::game_presence{};
                 const auto set_up = game.state == show23::record_state::ready;
-                const auto missing = game.state == show23::record_state::invalid;
-                const auto updated = set_up && game.record->update.has_value();
-                const auto version = set_up ? (updated ? game.record->update->version : game.record->base.version) : std::string{};
+                game_runtime_status status;
                 {
                     std::lock_guard lock(verify.mutex);
                     if (set_up && versioned_start::unlocked() && !setup_busy && !verify.busy && !play_active() && !importing_cards)
                         verify_runtime_for(*install);
-                    const auto current = set_up && runtime_target == install;
+                    if (set_up && runtime_target == install) status.current = runtime_status;
                     const auto in_use = set_up && (play_active() || importing_cards || parts::runtime_in_use(*install));
-                    response.AddMember("checkingRuntime", set_up && runtime_worker_busy && !repair_busy, a);
-                    response.AddMember("ready", current && runtime_status.ready, a);
-                    response.AddMember("runtimeFresh", current && runtime_status.fresh, a);
-                    response.AddMember("runtimeRepairable", current && runtime_status.repairable, a);
-                    response.AddMember("runtimeInUse", in_use || repair_busy, a);
-                    if (current)
-                    {
-                        response.AddMember("runtimeUpdateVersion", json(runtime_status.update_version, a), a);
-                        response.AddMember("runtimeRollbackVersion", json(runtime_status.rollback_version, a), a);
-                        response.AddMember("runtimeRollbackBlocked", runtime_status.rollback_blocked, a);
-                    }
-                    if (current && !runtime_status.ready && !runtime_status.fresh)
-                        response.AddMember("runtimeError", json(runtime_status.message, a), a);
+                    status.checking = set_up && runtime_worker_busy && !repair_busy;
+                    status.in_use = in_use || repair_busy;
                 }
-                response.AddMember("setUp", set_up, a);
-                response.AddMember("gameMissing", missing, a);
-                response.AddMember("installedCopy", game.record && game.record->installed, a);
-                response.AddMember("firstStart", set_up && !show23::input_paths::inspect(
-                    *install / "data/profiles/default/engine/user", true).present, a);
-                response.AddMember("sourcePath", json(utils::string::path_to_utf8(game.source_path), a), a);
-                response.AddMember("version", json(version, a), a);
-                response.AddMember("updated", updated, a);
-                response.AddMember("folder", json(install ? utils::string::path_to_utf8(*install) : std::string{}, a), a);
+                const auto first_start = set_up && !show23::input_paths::inspect(
+                    *install / "data/profiles/default/engine/user", true).present;
+                write_game_status(response, install, game, status, first_start);
             });
 
-            ui.add_command("repair-runtime", [](const auto&, rapidjson::Document& response)
+            ui.add_command("repair-runtime", [this](const auto&, rapidjson::Document& response)
             {
                 response.SetBool(start_runtime_change(std::nullopt, {}));
             });
-            ui.add_command("change-runtime", [](const auto& value, rapidjson::Document& response)
+            ui.add_command("change-runtime", [this](const auto& value, rapidjson::Document& response)
             {
                 const auto operation = string(value, "operation");
                 const auto target = string(value, "version");
@@ -557,7 +564,7 @@ namespace commands
                 response.SetBool(start_runtime_change(operation == "update" ? parts::runtime_change::update :
                     parts::runtime_change::rollback, target));
             });
-            ui.add_command("get-runtime-repair", [](const auto&, rapidjson::Document& response)
+            ui.add_command("get-runtime-repair", [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 response.SetObject();
@@ -567,7 +574,7 @@ namespace commands
                 response.AddMember("error", json(repair_error, a), a);
             });
 
-            ui.add_command("setup-show23", [](const rapidjson::Value& value, rapidjson::Document& response)
+            ui.add_command("setup-show23", [this](const rapidjson::Value& value, rapidjson::Document& response)
             {
                 const auto kind = string(value, "kind");
                 if (kind != "package" && kind != "folder")
@@ -599,15 +606,15 @@ namespace commands
                 verify.findings.clear();
                 try
                 {
-                    setup_worker = std::jthread([request]
+                    setup_worker = std::jthread([this, request]
                     {
                         show23::setup_report outcome;
                         try
                         {
                             auto options = show23::default_setup_options();
-                            options.cancel = [] { return setup_canceled.load(); };
+                            options.cancel = [this] { return setup_canceled.load(); };
                             options.require_preview = true;
-                            outcome = show23::run_setup(request, options, [](const auto& latest)
+                            outcome = descriptor.setup(request, options, [this](const auto& latest)
                             {
                                 std::lock_guard update(verify.mutex);
                                 setup_result = latest;
@@ -620,7 +627,7 @@ namespace commands
                         {
                             try
                             {
-                                const auto install = show23::install_folder();
+                                const auto install = descriptor.install_folder();
                                 if (install)
                                 {
                                     prepare_runtime(*install);
@@ -632,7 +639,7 @@ namespace commands
                         std::lock_guard completed(verify.mutex);
                         if (outcome.finished())
                         {
-                            runtime_target = show23::install_folder();
+                            runtime_target = descriptor.install_folder();
                             runtime_status = std::move(checked);
                         }
                         setup_result = std::move(outcome);
@@ -648,13 +655,13 @@ namespace commands
                 }
             });
 
-            ui.add_command("get-setup-inputs", [](const auto&, rapidjson::Document& response)
+            ui.add_command("get-setup-inputs", [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 write_setup(response, setup_result, setup_busy);
             });
 
-            ui.add_command("cancel-setup", [](const auto&, rapidjson::Document& response)
+            ui.add_command("cancel-setup", [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 const bool accepted = setup_busy && setup_result.can_cancel;
@@ -662,14 +669,14 @@ namespace commands
                 response.SetBool(accepted);
             });
 
-            ui.add_command("remove-game-copy", [](const auto&, rapidjson::Document& response)
+            ui.add_command("remove-game-copy", [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
-                const auto install = show23::install_folder();
+                const auto install = descriptor.install_folder();
                 response.SetBool(!setup_busy && !verify.busy && !runtime_worker_busy && !play_active() && !importing_cards && install && show23::remove_game_copy(*install));
             });
 
-            ui.add_command("play-show23", [](const auto& value, rapidjson::Document& response)
+            ui.add_command("play-show23", [this](const auto& value, rapidjson::Document& response)
             {
                 using enum show23::play_phase;
                 std::lock_guard lock(verify.mutex);
@@ -685,14 +692,14 @@ namespace commands
                 play_status = checking;
                 try
                 {
-                    play_worker = std::jthread([name]
+                    play_worker = std::jthread([this, name]
                     {
                         show23::play_result outcome{"paths"};
                         bool verified{};
                         try
                         {
-                            const auto install = show23::install_folder();
-                            const auto game = install ? show23::inspect_game(*install) : show23::game_presence{};
+                            const auto install = descriptor.install_folder();
+                            const auto game = install ? descriptor.inspect(*install) : show23::game_presence{};
                             if (install && game.state == show23::record_state::ready)
                             {
                                 outcome = {"runtime"};
@@ -715,19 +722,20 @@ namespace commands
                                     if (verified)
                                     {
                                         const auto server_folder = parts::component_folder(runtime, parts::id::server);
-                                        const auto server = show23::server_paths(server_folder);
+                                        const auto server = show23::server_paths(server_folder, descriptor);
                                         const auto engine = parts::component_folder(runtime, parts::id::emulator);
                                         const show23::play_request request{*install, game.record->base.path,
                                             server.python, server.script, engine,
                                             utils::properties::load(property_keys::FULLSCREEN) == "true", name,
                                             saved_resolution(), runtime.manifests[parts::index(parts::id::server)]->version};
                                         show23::play_options options;
-                                        options.stop = [] { return play_stop.load(); };
-                                        options.phase = [](auto phase)
+                                        options.ports = descriptor.ports;
+                                        options.stop = [this] { return play_stop.load(); };
+                                        options.phase = [this](auto phase)
                                         {
                                             if (!play_stop.load()) play_status = phase;
                                         };
-                                        outcome = show23::run_play(request, options);
+                                        outcome = descriptor.play(request, options);
                                     }
                                     else outcome.log = std::move(details);
                                 }
@@ -749,7 +757,7 @@ namespace commands
                 }
             });
 
-            ui.add_command("get-play", [](const auto&, rapidjson::Document& response)
+            ui.add_command("get-play", [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 response.SetObject();
@@ -760,7 +768,7 @@ namespace commands
                 response.AddMember("log", json(last_play.log, a), a);
             });
 
-            ui.add_command("stop-play", [](const auto&, rapidjson::Document& response)
+            ui.add_command("stop-play", [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 const auto active = play_active();
@@ -772,7 +780,7 @@ namespace commands
                 response.SetBool(active);
             });
 
-            ui.add_command("verify-show23", [](const auto&, rapidjson::Document& response)
+            ui.add_command("verify-show23", [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 response.SetBool(false);
@@ -782,14 +790,14 @@ namespace commands
                 verify.findings.clear();
                 try
                 {
-                    verify_worker = std::jthread([]
+                    verify_worker = std::jthread([this]
                     {
                         std::vector<show23::finding> findings;
                         try
                         {
-                            const auto install = show23::install_folder();
-                            const auto game = install ? show23::inspect_game(*install) : show23::game_presence{};
-                            if (game.record) findings = show23::verify_recorded_game(*game.record);
+                            const auto install = descriptor.install_folder();
+                            const auto game = install ? descriptor.inspect(*install) : show23::game_presence{};
+                            if (game.record) findings = descriptor.verify(*game.record);
                             else if (game.state == show23::record_state::invalid)
                                 findings.push_back({"verify.record", show23::finding_state::failed, {}});
                         }
@@ -812,7 +820,7 @@ namespace commands
                 }
             });
 
-            ui.add_command("get-verify", [](const auto&, rapidjson::Document& response)
+            ui.add_command("get-verify", [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 result(response, verify.message);
@@ -822,32 +830,34 @@ namespace commands
         }
     }
 
-    std::string game_entry::get_game_key() const { return show23::game_id; }
+    std::string game_entry::get_game_key() const { return descriptor.key; }
     std::optional<std::filesystem::path> game_entry::get_install_path() const
     {
-        const auto path = show23::install_folder();
+        const auto path = descriptor.install_folder();
         if (!path || !parts::ordinary_path(*path / "data" / "mods", true)) return std::nullopt;
         return path;
     }
 
     std::optional<game_entry> command_context::get_game_config_from_request(const rapidjson::Value& value) const
     {
-        if (string(value, "game") == show23::game_id) return game_entry{};
+        const auto it = sessions().find(string(value, "game"));
+        if (it != sessions().end()) return game_entry{it->second.descriptor};
         return std::nullopt;
     }
 
-    bool play_active()
+    bool game_session::play_active() const
     {
         return play_status.load() != show23::play_phase::idle;
     }
 
-    bool card_import_active() { return importing_cards.load(); }
+    bool play_active() { return sessions().at(games::show23.key).play_active(); }
+    bool card_import_active() { return sessions().at(games::show23.key).importing_cards.load(); }
 
-    bool restart_launcher(std::string& error)
+    bool game_session::restart(std::string& error)
     {
-        const auto install = show23::install_folder();
+        const auto install = descriptor.install_folder();
         std::lock_guard lock(verify.mutex);
-        if (play_active() || card_import_active() || setup_busy || verify.busy ||
+        if (play_active() || importing_cards.load() || setup_busy || verify.busy ||
             runtime_worker_busy || (install && parts::runtime_in_use(*install)))
         {
             error = "busy";
@@ -856,7 +866,7 @@ namespace commands
         return launcher_update::restart(error);
     }
 
-    void stop_workers()
+    void game_session::stop_workers()
     {
         setup_canceled = true;
         play_stop = true;
@@ -868,6 +878,13 @@ namespace commands
         if (verify_worker.joinable()) verify_worker.join();
     }
 
+    bool restart_launcher(std::string& error) { return sessions().at(games::show23.key).restart(error); }
+
+    void stop_workers()
+    {
+        for (auto& [key, session] : sessions()) session.stop_workers();
+    }
+
     void register_all_commands(cef::cef_ui& ui)
     {
         static command_context context;
@@ -876,8 +893,9 @@ namespace commands
         support_commands::register_commands(ui, context);
         register_settings(ui);
         register_updates(ui);
-        register_game(ui);
-        register_cards(ui);
+        auto& session = sessions().at(games::show23.key);
+        session.register_game(ui);
+        session.register_cards(ui);
         ui.add_command("confirm-launcher-started", [&ui](const auto&, auto&)
         {
             if (versioned_start::layout() && IsWindowVisible(ui.get_window())) versioned_start::confirm();

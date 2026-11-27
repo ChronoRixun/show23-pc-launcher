@@ -1,4 +1,5 @@
 #include "std_include.hpp"
+#include "games/game.hpp"
 #include "unpacker.hpp"
 #include "child_process.hpp"
 
@@ -15,9 +16,6 @@ namespace show23
         using namespace input_paths;
         using clock = std::chrono::steady_clock;
 
-        constexpr auto orbis = L"orbis-unpkg.exe";
-        constexpr auto pkg_tool = L"ps4-pkg-tool.exe";
-
         bool name_is(const fs::path& path, const wchar_t* name)
         {
             return CompareStringOrdinal(path.filename().c_str(), -1, name, -1, TRUE) == CSTR_EQUAL;
@@ -33,7 +31,7 @@ namespace show23
 
         bool has_game_files(const fs::path& folder)
         {
-            const auto boot = inspect(folder / "eboot.bin");
+            const auto boot = inspect(folder / games::show23.source_executable);
             const auto sfo = inspect(folder / "sce_sys" / "param.sfo");
             return boot.present && !boot.directory && boot.error == path_error::none &&
                 sfo.present && !sfo.directory && sfo.error == path_error::none;
@@ -62,10 +60,11 @@ namespace show23
     unpacker_program find_unpacker(const fs::path& selected, const fs::path& bundled)
     {
         unpacker_program program;
+        const auto& [orbis, pkg_tool] = games::show23.unpackers;
         auto path = selected;
         if (path.empty() && !bundled.empty())
         {
-            for (const auto* name : {orbis, pkg_tool})
+            for (const auto* name : games::show23.unpackers)
             {
                 const auto file = inspect(bundled / name);
                 if (file.present && !file.directory && file.error == path_error::none)

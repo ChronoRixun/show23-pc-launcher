@@ -1,6 +1,7 @@
 #pragma once
 
 #include "release_channel.hpp"
+#include <brand.hpp>
 
 #include <array>
 
@@ -15,8 +16,8 @@
 // error). Never called with -offline.
 namespace release_source
 {
-    constexpr auto launcher_repo = "ChronoRixun/show23-pc-launcher";
-    constexpr auto parts_repo = "ChronoRixun/show23-pc";
+    constexpr auto launcher_repo = brand::launcher_repository;
+    constexpr auto parts_repo = brand::runtime_repository;
 
     // The setting (launcher-update-channel): Stable unless the player chose Beta.
     release_channel::channel current_channel();

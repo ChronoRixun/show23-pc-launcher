@@ -165,7 +165,7 @@ namespace versions
 
     std::optional<inventory> parse_inventory(const std::string_view bytes)
     {
-        const auto input = parse_text(bytes, "show23-pc version 1", 2 * 1024 * 1024);
+        const auto input = parse_text(bytes, LAUNCHER_BRAND_RECORD_PREFIX " version 1", 2 * 1024 * 1024);
         if (!input || input->lines.size() < 5 || input->lines.size() > 8196) return {};
         const auto version = field(input->lines[1], "version");
         const auto channel = field(input->lines[2], "channel");
@@ -202,7 +202,7 @@ namespace versions
 
     std::optional<pointer> parse_pointer(const std::string_view bytes)
     {
-        const auto input = parse_text(bytes, "show23-pc pointer 1", 8192);
+        const auto input = parse_text(bytes, LAUNCHER_BRAND_RECORD_PREFIX " pointer 1", 8192);
         if (!input || input->lines.size() < 6 || input->lines.size() > 14) return {};
         pointer value;
         const auto name = [&](std::size_t index, std::string_view key, std::string& out)
@@ -239,7 +239,7 @@ namespace versions
 
     std::optional<request> parse_request(const std::string_view bytes)
     {
-        const auto input = parse_text(bytes, "show23-pc request 1", 8192);
+        const auto input = parse_text(bytes, LAUNCHER_BRAND_RECORD_PREFIX " request 1", 8192);
         if (!input || input->lines.size() != 4) return {};
         const auto id = field(input->lines[1], "id");
         const auto trial = field(input->lines[2], "trial");
@@ -251,7 +251,7 @@ namespace versions
 
     std::string encode(const inventory& value)
     {
-        auto body = "show23-pc version 1\nversion " + value.version + "\nchannel " + value.channel +
+        auto body = LAUNCHER_BRAND_RECORD_PREFIX " version 1\nversion " + value.version + "\nchannel " + value.channel +
             "\nbootstrap " + std::to_string(value.bootstrap) + '\n';
         for (const auto& entry : value.files)
             body += "file " + entry.sha256 + ' ' + std::to_string(entry.size) + ' ' + entry.path + '\n';
@@ -260,7 +260,7 @@ namespace versions
 
     std::string encode(const pointer& value)
     {
-        auto body = "show23-pc pointer 1\ncurrent " + display(value.current) +
+        auto body = LAUNCHER_BRAND_RECORD_PREFIX " pointer 1\ncurrent " + display(value.current) +
             "\nprevious " + display(value.previous) + "\ntrial " + display(value.trial) +
             "\nstarts " + std::to_string(value.starts) + "\nlast-request " + display(value.last_request) + '\n';
         for (const auto& entry : value.failed)
@@ -270,12 +270,12 @@ namespace versions
 
     std::string encode(const request& value)
     {
-        return seal("show23-pc request 1\nid " + value.id + "\ntrial " + value.trial + "\nreason " + value.reason + '\n');
+        return seal(LAUNCHER_BRAND_RECORD_PREFIX " request 1\nid " + value.id + "\ntrial " + value.trial + "\nreason " + value.reason + '\n');
     }
 
     unsigned parse_notices(std::string_view text)
     {
-        constexpr std::string_view header = "show23-pc notice 1\n";
+        constexpr std::string_view header = LAUNCHER_BRAND_RECORD_PREFIX " notice 1\n";
         if (text.size() > 256 || !text.starts_with(header) || !text.ends_with('\n')) return 0;
         text.remove_prefix(header.size());
         unsigned result{};
@@ -294,7 +294,7 @@ namespace versions
 
     std::string encode_notices(unsigned mask)
     {
-        std::string text = "show23-pc notice 1\n";
+        std::string text = LAUNCHER_BRAND_RECORD_PREFIX " notice 1\n";
         for (std::size_t i = 0; i < std::size(notice_ids); ++i)
             if (mask & (1u << i))
             {
@@ -307,8 +307,8 @@ namespace versions
     std::optional<update_channel> read_channel(const fs::path& root)
     {
         const auto value = read_record(root / "channel.txt", 64);
-        if (value == "show23-pc channel 1\nstable\n") return update_channel::stable;
-        if (value == "show23-pc channel 1\nbeta\n") return update_channel::beta;
+        if (value == LAUNCHER_BRAND_RECORD_PREFIX " channel 1\nstable\n") return update_channel::stable;
+        if (value == LAUNCHER_BRAND_RECORD_PREFIX " channel 1\nbeta\n") return update_channel::beta;
         return {};
     }
 
@@ -316,7 +316,7 @@ namespace versions
     {
         return read_channel(root) == value ||
             write_record(root / "channel.txt", value == update_channel::stable ?
-                "show23-pc channel 1\nstable\n" : "show23-pc channel 1\nbeta\n");
+                LAUNCHER_BRAND_RECORD_PREFIX " channel 1\nstable\n" : LAUNCHER_BRAND_RECORD_PREFIX " channel 1\nbeta\n");
     }
 
     fs::path detail::confirmation_path(const fs::path& root, std::string_view folder)
@@ -326,9 +326,9 @@ namespace versions
 
     std::optional<detail::confirmation> detail::parse_confirmation(std::string_view data, std::string_view folder)
     {
-        const bool legacy = data.starts_with("show23-pc confirmed 1");
-        const auto input = legacy ? parse_text(data, "show23-pc confirmed 1", 512) :
-            parse_text(data, "show23-pc confirmed 2", confirmation_limit);
+        const bool legacy = data.starts_with(LAUNCHER_BRAND_RECORD_PREFIX " confirmed 1");
+        const auto input = legacy ? parse_text(data, LAUNCHER_BRAND_RECORD_PREFIX " confirmed 1", 512) :
+            parse_text(data, LAUNCHER_BRAND_RECORD_PREFIX " confirmed 2", confirmation_limit);
         if (!input || (legacy ? input->lines.size() != 3 : input->lines.size() < 4 || input->lines.size() > 8196) ||
             field(input->lines[1], "folder") != folder) return {};
         const auto fingerprint = field(input->lines[2], "inventory");
@@ -370,7 +370,7 @@ namespace versions
         stale += ".tmp";
         if (plain_path(stale) && fs::is_regular_file(stale, error) && !error) fs::remove(stale, error);
         if (error) return false;
-        std::string data = value.confirmed_at ? "show23-pc confirmed 2\nfolder " : "show23-pc confirmed 1\nfolder ";
+        std::string data = value.confirmed_at ? LAUNCHER_BRAND_RECORD_PREFIX " confirmed 2\nfolder " : LAUNCHER_BRAND_RECORD_PREFIX " confirmed 1\nfolder ";
         data += std::string(folder) + "\ninventory " + value.fingerprint + '\n';
         if (value.confirmed_at) data += "confirmed-at " + std::to_string(value.confirmed_at) + '\n';
         for (const auto& entry : value.files)

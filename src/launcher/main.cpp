@@ -1,4 +1,5 @@
 #include "std_include.hpp"
+#include <brand.hpp>
 #include "cef/cef_ui.hpp"
 #include "commands/commands.hpp"
 #include "show23/shortcuts.hpp"
@@ -240,7 +241,7 @@ namespace
             return 0;
         }
 
-        const auto game_record = show23::input_paths::inspect(install / "data/games/CUSA35521/game.json");
+        const auto game_record = show23::input_paths::inspect(show23::game_directory(install) / games::show23.record_file);
         if (!game_record.present || game_record.directory || game_record.error != show23::input_paths::path_error::none)
             return error("Run setup for this install folder first.");
         if (action == manual_action::update_runtime)
@@ -463,7 +464,7 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
         const auto executable = lib.get_path();
         versioned_start::initialize(executable);
         const auto versioned = static_cast<bool>(versioned_start::layout());
-        if (!versioned && _wcsicmp(executable.filename().c_str(), L"show23-pc-launcher.exe") == 0)
+        if (!versioned && _wcsicmp(executable.filename().c_str(), std::filesystem::path(brand::slot_executable).c_str()) == 0)
             throw std::runtime_error("Extract the entire release ZIP, then start show23-pc.exe from its top folder.");
         if (utils::flags::has_flag("-manual-play")) return run_manual(manual_action::play);
         if (utils::flags::has_flag("-manual-setup")) return run_manual(manual_action::setup);

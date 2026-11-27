@@ -1,4 +1,5 @@
 #include "rapidjson_config.hpp"
+#include <brand.hpp>
 #include "properties.hpp"
 
 #include "finally.hpp"
@@ -64,7 +65,7 @@ namespace utils::properties
     {
         std::filesystem::path& portable_root()
         {
-            static auto portable = nt::library{}.get_folder() / "show23-pc";
+            static auto portable = nt::library{}.get_folder() / brand::portable_root;
             return portable;
         }
     }
@@ -75,7 +76,7 @@ namespace utils::properties
 
     std::filesystem::path get_portable_marker()
     {
-        return get_portable_root() / "portable.marker";
+        return get_portable_root() / brand::portable_marker;
     }
 
     std::filesystem::path get_move_marker(const std::filesystem::path& root)
@@ -97,9 +98,9 @@ namespace utils::properties
         });
 
 #ifdef DEBUG
-        static auto appdata = std::filesystem::path(path) / "show23-pc";
+        static auto appdata = std::filesystem::path(path) / brand::appdata_folder;
 #else
-        static auto appdata = std::filesystem::path(path) / "show23-pc";
+        static auto appdata = std::filesystem::path(path) / brand::appdata_folder;
 #endif
         return appdata;
     }
@@ -124,7 +125,7 @@ namespace utils::properties
 
     std::unique_lock<named_mutex> lock()
     {
-        static named_mutex mutex{"show23-pc-properties-lock"};
+        static named_mutex mutex{brand::properties_mutex};
         std::unique_lock lock{mutex};
         return lock;
     }

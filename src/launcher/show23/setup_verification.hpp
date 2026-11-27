@@ -7,14 +7,13 @@
 
 namespace show23
 {
-    inline constexpr std::array directory_names{"PS4", "CROSS", "FLUX", "FRONTEND"};
-    inline constexpr std::array module_names{
-        "libc.prx", "libSceFace.prx", "libSceFios2.prx", "libSceHand.prx", "libSceS3DConversion.prx"};
+    inline const auto& directory_names = games::show23.directory_names;
+    inline const auto& module_names = games::show23.module_names;
 
     struct folder_reference
     {
-        std::array<std::uint64_t, directory_names.size()> directories;
-        std::array<executable_reference, module_names.size()> modules;
+        std::array<std::uint64_t, 4> directories;
+        std::array<executable_reference, 5> modules;
     };
 
     struct game_folder
@@ -23,7 +22,7 @@ namespace show23
         std::string version;
         std::uint64_t executable_size{};
         std::string executable_sha256;
-        std::array<std::uint64_t, directory_names.size()> directories{};
+        std::array<std::uint64_t, 4> directories{};
     };
 
     struct game_record

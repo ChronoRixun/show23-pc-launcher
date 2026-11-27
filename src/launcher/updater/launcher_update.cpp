@@ -1,4 +1,5 @@
 #include "std_include.hpp"
+#include <brand.hpp>
 #include <versions/update_fixture.hpp>
 #include "launcher_update.hpp"
 #include "channel_refresh.hpp"
@@ -29,7 +30,7 @@ namespace launcher_update
         namespace fs = std::filesystem;
         namespace files = versioned_update_files;
         using release_channel::channel;
-        constexpr auto releases = "https://github.com/ChronoRixun/show23-pc-launcher/releases";
+        constexpr auto releases = brand::releases_url;
         constexpr auto first_versioned = "0.1.3-beta.1";
         constexpr auto sums_name = "SHA256SUMS.txt";
         constexpr auto manifest_name = "launcher.json";
@@ -88,7 +89,7 @@ namespace launcher_update
         {
             const auto& layout = versioned_start::layout();
             const auto current = installed_version();
-            const auto marker = layout.versions.parent_path() / "portable.marker";
+            const auto marker = layout.versions.parent_path() / brand::portable_marker;
             std::error_code error;
             return layout && versioned_start::unlocked() && !current.empty() &&
                 versions::folder_version(layout.folder) == current && versions::plain_path(layout.versions) &&
@@ -109,7 +110,7 @@ namespace launcher_update
 
         std::string zip_name(const std::string& version)
         {
-            return "show23-pc-" + version + files::archive_suffix + ".zip";
+            return brand::archive_stem(version) + ".zip";
         }
 
         std::optional<release> fetch_release(channel selected, std::string& error, bool& from_cache)

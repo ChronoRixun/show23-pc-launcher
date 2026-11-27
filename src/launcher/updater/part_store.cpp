@@ -1,4 +1,5 @@
 #include "std_include.hpp"
+#include <brand.hpp>
 #include "part_store.hpp"
 #include "show23/setup.hpp"
 #include "show23/input_paths.hpp"
@@ -10,7 +11,6 @@ namespace parts
     namespace fs = std::filesystem;
     namespace
     {
-        constexpr auto server_state_version_file = "server-state-version.txt";
 
         // Files and folders in the install layout must remain on the selected local drive.
         std::string read_small(const fs::path& path, const std::uintmax_t limit)
@@ -33,7 +33,7 @@ namespace parts
         std::optional<std::string> server_state_version(const fs::path& install)
         {
             using namespace show23::input_paths;
-            const auto path = install / "manifests" / server_state_version_file;
+            const auto path = install / "manifests" / brand::server_state_version_file;
             const auto entry = inspect(path, true);
             if (entry.error != path_error::none || entry.directory || entry.links > 1) return std::nullopt;
             if (!entry.present) return std::string{};
@@ -60,7 +60,7 @@ namespace parts
         if (!saved || !is_version(server_version)) return false;
         if (!saved->empty() && release_channel::compare(server_version, *saved) < 0) return false;
         if (*saved == server_version) return true;
-        return atomically_write(inspect(install / "manifests"), server_state_version_file, std::string(server_version) + '\n');
+        return atomically_write(inspect(install / "manifests"), brand::server_state_version_file, std::string(server_version) + '\n');
     }
 
     bool ordinary_path(const fs::path& path, const bool allow_missing)
@@ -85,7 +85,7 @@ namespace parts
     {
         installed_runtime result;
         const auto manifests = install / "manifests";
-        const auto selection = manifests / "runtime.txt";
+        const auto selection = manifests / brand::runtime_selection_file;
         std::error_code ec;
         if (!fs::exists(fs::symlink_status(selection, ec)) && (!ec || ec == std::errc::no_such_file_or_directory))
             return result;
@@ -146,7 +146,7 @@ namespace parts
         message = server_state_error(runtime.root.parent_path().parent_path(), server.version);
         if (!message.empty()) return false;
         const auto& files = server.files;
-        for (const auto* required : {"python/python.exe", "olserver.py"})
+        for (const auto* required : {brand::server_python, brand::server_script})
         {
             if (std::ranges::any_of(files, [&](const auto& file) { return file.path == required; })) continue;
             message = "The server manifest does not cover the card importer.";
@@ -196,10 +196,10 @@ namespace parts
                 return file.path == path && file.size != 0;
             });
         };
-        for (const auto* path : {"bb-probe.exe", "MANIFEST.tsv", "bbport.ini", "input.ini", "prepare.py",
+        for (const auto* path : {brand::engine_executable, "MANIFEST.tsv", "bbport.ini", "input.ini", brand::engine_preparer,
                                 "prep/prepare.py", "prep/link_modules.py", "prep/link_libc.py", "prep/content_profile.py"})
             if (!listed(id::emulator, path)) return std::format("The game engine manifest does not cover {}.", path);
-        for (const auto* path : {"python/python.exe", "olserver.py"})
+        for (const auto* path : {brand::server_python, brand::server_script})
             if (!listed(id::server, path)) return std::format("The server manifest does not cover {}.", path);
         return {};
     }

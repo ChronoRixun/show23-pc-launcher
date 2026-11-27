@@ -1,4 +1,5 @@
 #include "std_include.hpp"
+#include <brand.hpp>
 #include "game_mods.hpp"
 #include "tools/archive.hpp"
 #include "updater/part_store.hpp"
@@ -99,9 +100,8 @@ namespace game_mods
 
         bool write_order(const std::filesystem::path& folder, const std::vector<order_entry>& entries)
         {
-            std::string text =
-                "# Content pack order, managed by show23-pc launcher.\r\n"
-                "# +Name = enabled, -Name = disabled.\r\n";
+            std::string text = brand::load_order_comment;
+            text += "# +Name = enabled, -Name = disabled.\r\n";
             for (const auto& entry : entries)
             {
                 text += (entry.enabled ? "+" : "-") + entry.name + "\r\n";

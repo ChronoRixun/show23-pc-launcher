@@ -1,4 +1,5 @@
 #include "logger.hpp"
+#include <brand.hpp>
 #include "nt.hpp"
 
 #include <fstream>
@@ -9,13 +10,12 @@ namespace utils::logger
 {
     namespace
     {
-        constexpr auto* log_file_name = "data/logs/show23-pc.log";
         std::mutex logger_mutex;
 
         std::ofstream& get_stream()
         {
             static auto log_file_stream =
-                std::ofstream(log_file_name, std::ios_base::out | std::ios_base::trunc);
+                std::ofstream(brand::log_file, std::ios_base::out | std::ios_base::trunc);
             return log_file_stream;
         }
 

@@ -15,7 +15,6 @@ namespace show23
     {
         using enum finding_state;
         using input_paths::path_error;
-        constexpr std::string_view supported_content = "UP9000-CUSA35521_00-MLBTHESHOW23SHIP";
         constexpr std::uint64_t staging_allowance = 2ull * 1024 * 1024 * 1024;
         constexpr auto max_bytes = (std::numeric_limits<std::uint64_t>::max)();
 
@@ -104,7 +103,7 @@ namespace show23
             add(report, prefix + ".type", package.header.content_type == 0x1a ? passed : failed);
             found.metadata = read_sfo(package.metadata);
             add(report, prefix + ".metadata", found.metadata ? passed : failed, {{"reason", std::string(found.metadata ? "" : "invalid")}});
-            const auto header_id_ok = package.header.content_id == supported_content;
+            const auto header_id_ok = package.header.content_id == games::show23.content_id;
             const auto sfo_id_ok = !found.metadata || found.metadata->content_id.empty() || found.metadata->content_id == package.header.content_id;
             add(report, prefix + ".content", header_id_ok && sfo_id_ok ? passed : failed);
             if (found.metadata) found.metadata->content_id = package.header.content_id;
@@ -115,7 +114,7 @@ namespace show23
         void check_executable(checked_inputs& report, const std::string& prefix, const fs::path& folder,
                               const executable_reference& expected)
         {
-            const auto binary = input_paths::inspect(folder / L"eboot.bin", false, true);
+            const auto binary = input_paths::inspect(folder / games::show23.source_executable, false, true);
             if (binary.error != path_error::none || binary.directory)
             {
                 add(report, prefix + ".executable", failed, {{"reason", std::string(binary.directory ? "missing" : path_reason(binary.error))}});
@@ -159,7 +158,7 @@ namespace show23
                 add(report, prefix + ".complete", found.needed ? passed : failed,
                     {{"kind", std::string("folder")}, {"reason", std::string(found.needed ? "" : "folder")}});
                 if (found.metadata)
-                    add(report, prefix + ".content", found.metadata->content_id == supported_content ? passed : failed);
+                    add(report, prefix + ".content", found.metadata->content_id == games::show23.content_id ? passed : failed);
             }
             else
             {
@@ -168,12 +167,13 @@ namespace show23
             if (!found.metadata) return found;
 
             const auto& metadata = *found.metadata;
-            const bool title = metadata.title == title_id;
+            const bool title = metadata.title == games::show23.title_id;
             const bool category = metadata.category == (is_update ? "gp" : "gd");
-            const bool version = metadata.version == (is_update ? "01.21" : "01.00");
+            const auto& reference = is_update ? games::show23.update : games::show23.base;
+            const bool version = metadata.version == reference.metadata_version;
             add(report, prefix + ".title", title ? passed : failed);
             add(report, prefix + ".category", category ? passed : failed);
-            const auto display = version ? metadata.version.substr(1) : std::string(is_update ? "1.21" : "1.00");
+            const auto display = version ? metadata.version.substr(1) : std::string(reference.version);
             add(report, prefix + ".version", version ? passed : failed, {{"version", display}});
             if (version)
             {

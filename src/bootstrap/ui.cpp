@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include <brand.hpp>
 #include "process.hpp"
 #include <versions/update_fixture.hpp>
 
@@ -76,7 +77,7 @@ namespace bootstrap
             ShellExecuteW(nullptr, L"open", root.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         if (selected == release)
         {
-            auto url = std::wstring(L"https://github.com/ChronoRixun/show23-pc-launcher/releases");
+            auto url = widen(brand::releases_url);
             if (versions::valid_version(newest)) url += L"/tag/v" + widen(newest);
             ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         }

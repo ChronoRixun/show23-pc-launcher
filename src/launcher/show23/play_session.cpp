@@ -151,10 +151,37 @@ namespace show23
         }
     }
 
+    launch_plan build_launch_plan(const play_request& request, const launch_paths& paths)
+    {
+        const std::array arguments{paths.boot.native(), std::wstring(L"--content-profile"), paths.content.native(),
+            std::wstring(L"--app0"), paths.base.native(), std::wstring(L"--user"), paths.user.native(),
+            std::wstring(L"--timeout"), std::wstring(L"0"), std::wstring(L"--show23-local-ca"), paths.certificate.native()};
+        const std::array<environment_entry, 17> environment{{
+            {L"BB_CONFIG", (paths.engine_profile / "bbport.ini").native()},
+            {L"BB_INPUT_CONFIG", (paths.engine_profile / "input.ini").native()},
+            {L"BB_GPU_USER_DIR", paths.user.native()},
+            {L"BB_VBLANK_HZ", L"0"},
+            {L"BB_FPS_LIMIT", L"120"},
+            {L"BB_PRESENT_MODE", L"Mailbox"},
+            {L"BB_READBACK_SMALL_BUFFERS", L"1"},
+            {L"BB_READBACK_SMALL_GATE", L"1"},
+            {L"BB_READBACK_SMALL_MAX", L"4096"},
+            {L"BB_READBACK_TARGETS", L"256x512"},
+            {L"BB_UPNP", L"0"},
+            {L"BB_LOG_BUFFER", L"1"},
+            {L"BB_WINDOW_SIZE", std::format(L"{}x{}", request.display_resolution.width, request.display_resolution.height)},
+            {L"BB_FULLSCREEN", request.fullscreen ? L"1" : L"0"},
+            {L"BB_USER_NAME", request.player_name.empty() ? L"Player" : utils::string::convert(request.player_name)},
+            {L"TEMP", paths.logs.native()},
+            {L"TMP", paths.logs.native()},
+        }};
+        return {paths.executable, paths.executable.parent_path(), arguments, environment, L"BB_"};
+    }
+
     bool local_server_ports_available()
     {
         const winsock network;
-        return network.ready && available(10000) && available(10080);
+        return network.ready && std::ranges::all_of(games::show23.ports, available);
     }
 
     const char* phase_name(play_phase phase)
@@ -171,11 +198,11 @@ namespace show23
         const auto profile = inspect(request.install / "data/profiles/default");
         const auto server_data = inspect(request.install / "data/profiles/default/server");
         const auto logs = inspect(request.install / "data/logs");
-        const auto exe = inspect(request.engine / "bb-probe.exe", false, true);
-        const auto preparer = inspect(request.engine / "prepare.py", false, true);
+        const auto exe = inspect(request.engine / games::show23.engine_executable, false, true);
+        const auto preparer = inspect(request.engine / games::show23.preparer, false, true);
         const auto python = inspect(request.python, false, true);
         const auto script = inspect(request.server, false, true);
-        const auto source = inspect(request.base / "eboot.bin", false, true);
+        const auto source = inspect(request.base / games::show23.source_executable, false, true);
         if (!profile.directory || !server_data.directory || !logs.directory ||
             !plain_file(exe) || !plain_file(preparer) || !plain_file(python) || !plain_file(script) || !plain_file(source))
             return {"paths"};
@@ -224,7 +251,7 @@ namespace show23
         static const std::regex cache_name(R"(v[0-9]+-[0-9a-f]{64}-[0-9a-f]{16})");
         if (!read_at(result.pins.back().get(), 0, cache_key) || !std::regex_match(cache_key, cache_name))
             return {"prepareOutput", 0, tail(prepare_log)};
-        const auto cache = request.install / "data/engine-cache/CUSA35521" / cache_key;
+        const auto cache = request.install / games::show23.engine_cache / cache_key;
         const auto boot = inspect(cache / "boot-linked.bin", false, true);
         const auto content = inspect(cache / "content.bin", false, true);
         if (!plain_file(boot) || !boot.length || !plain_file(content) || !content.length)
@@ -297,32 +324,13 @@ namespace show23
         if (stopped()) { server.stop(); return {"stopped"}; }
 
         const auto engine_log = logs.path / ("engine-" + suffix);
-        const std::array args{boot.path.native(), std::wstring(L"--content-profile"), content.path.native(),
-            std::wstring(L"--app0"), source.path.parent_path().native(), std::wstring(L"--user"), user.path.native(),
-            std::wstring(L"--timeout"), std::wstring(L"0"), std::wstring(L"--show23-local-ca"), certificate.path.native()};
-        const environment_entry environment[] = {
-            {L"BB_CONFIG", (engine_profile.path / "bbport.ini").native()},
-            {L"BB_INPUT_CONFIG", (engine_profile.path / "input.ini").native()},
-            {L"BB_GPU_USER_DIR", user.path.native()},
-            {L"BB_VBLANK_HZ", L"0"},
-            {L"BB_FPS_LIMIT", L"120"},
-            {L"BB_PRESENT_MODE", L"Mailbox"},
-            {L"BB_READBACK_SMALL_BUFFERS", L"1"},
-            {L"BB_READBACK_SMALL_GATE", L"1"},
-            {L"BB_READBACK_SMALL_MAX", L"4096"},
-            {L"BB_READBACK_TARGETS", L"256x512"},
-            {L"BB_UPNP", L"0"},
-            {L"BB_LOG_BUFFER", L"1"},
-            {L"BB_WINDOW_SIZE", std::format(L"{}x{}", request.display_resolution.width, request.display_resolution.height)},
-            {L"BB_FULLSCREEN", request.fullscreen ? L"1" : L"0"},
-            {L"BB_USER_NAME", request.player_name.empty() ? L"Player" : utils::string::convert(request.player_name)},
-            {L"TEMP", logs.path.native()},
-            {L"TMP", logs.path.native()},
-        };
+        const auto plan = games::show23.build_launch_plan(request, {exe.path, boot.path, content.path,
+            source.path.parent_path(), engine_profile.path, user.path, certificate.path, logs.path});
         child_process engine;
         {
             const auto output = open_log(engine_log, inherit);
-            if (!output || !engine.start(exe.path, package, args, input.get(), output.get(), false, environment, L"BB_"))
+            if (!output || !engine.start(plan.executable, plan.directory, plan.arguments, input.get(), output.get(),
+                false, plan.environment, plan.ignored_environment_prefix))
             {
                 server.stop();
                 return {"engineLaunch"};

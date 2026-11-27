@@ -14,7 +14,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 REPO = Path(__file__).resolve().parents[1]
 FIRST_VERSIONED = (0, 1, 3)
 FIRST_NATIVE = "0.2.0"
-EXE = "show23-pc-launcher.exe"
+BRAND = dict(re.findall(r'^#define LAUNCHER_BRAND_(\w+) "([^"]+)"$',
+                        (REPO / "src/common/brand.hpp").read_text(encoding="utf-8"), re.MULTILINE))
+EXE = BRAND["SLOT_EXE"]
 MARKERS = ("SHOW23_FIXTURE_PORT", "SHOW23_UPDATE_FIXTURE", "show23-pc-update-fixture-",
            "fixture-mode", "fixture-before-image")
 PARTS = {"emulator": "emulator", "server": "server", "profile": "tools/profile"}
@@ -196,7 +198,7 @@ def launcher_notices(release):
 
 
 def inventory(release, tag, channel):
-    lines = [f"show23-pc version 1\nversion {tag}\nchannel {channel}\nbootstrap 1\n"]
+    lines = [f"{BRAND['RECORD_PREFIX']} version 1\nversion {tag}\nchannel {channel}\nbootstrap 1\n"]
     files = tree(release)
     if len(files) > 8192 or any(name.lower() in {"version.txt", ".writing"} for name in files):
         raise ValueError("Version inventory exceeds its limits or contains a reserved entry.")
@@ -263,23 +265,23 @@ def package(tag, floor, engine, server, out, manual_mode=None, server_license=No
         raise ValueError("The first versioned tag cannot be newer than this release.")
     channel = "beta" if "-beta." in tag else "stable"
     bin_path = REPO / "build/bin/x64/Release"
-    launcher = bin_path / "show23-pc.exe"
-    bootstrap = bin_path / "show23-pc-bootstrap.exe"
+    launcher = bin_path / BRAND["ENTRY_EXE"]
+    bootstrap = bin_path / BRAND["BOOTSTRAP_BUILD_EXE"]
     for exe in (launcher, bootstrap):
         verify_build(exe, tag)
 
-    name = f"show23-pc-{tag}-win64-native-portable"
+    name = f"{BRAND['ROOT']}-{tag}{BRAND['ARCHIVE_SUFFIX']}"
     out.mkdir(parents=True, exist_ok=True)
     with staging(out) as root:
         payload = root / name
-        app = payload / "show23-pc"
-        release = app / "versions" / tag
+        app = payload / BRAND["ROOT"]
+        release = app / BRAND["VERSIONS"] / tag
         release.mkdir(parents=True)
-        (app / "portable.marker").touch()
-        shutil.copyfile(bootstrap, payload / "show23-pc.exe")
+        (app / BRAND["PORTABLE_MARKER"]).touch()
+        shutil.copyfile(bootstrap, payload / BRAND["ENTRY_EXE"])
         shutil.copyfile(launcher, release / EXE)
         (release / "bootstrap").mkdir()
-        shutil.copyfile(bootstrap, release / "bootstrap/show23-pc.exe")
+        shutil.copyfile(bootstrap, release / "bootstrap" / BRAND["ENTRY_EXE"])
         cef = REPO / "build/runtime/x64/Release/cef"
         ui = REPO / "src/launcher-ui"
         for required in (cef / "libcef.dll", ui / "main.html"):

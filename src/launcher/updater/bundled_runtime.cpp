@@ -1,4 +1,5 @@
 #include "std_include.hpp"
+#include <brand.hpp>
 #include "part_store.hpp"
 #include "show23/card_import.hpp"
 #include "show23/input_paths.hpp"
@@ -42,7 +43,7 @@ namespace parts
         {
             const auto parent = create ? ensure_directory(install / "manifests") : inspect(install / "manifests", true);
             if (!usable_directory(parent)) return nullptr;
-            const auto file = CreateFileW(extended(parent.path / "runtime.lock").c_str(), GENERIC_READ | GENERIC_WRITE,
+            const auto file = CreateFileW(extended(parent.path / brand::runtime_lease_file).c_str(), GENERIC_READ | GENERIC_WRITE,
                 exclusive ? 0 : FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, create ? OPEN_ALWAYS : OPEN_EXISTING,
                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
             if (file == INVALID_HANDLE_VALUE)
@@ -170,13 +171,13 @@ namespace parts
 
         bool marker_missing(const fs::path& install)
         {
-            const auto marker = inspect(install / "manifests" / "runtime.txt", true);
+            const auto marker = inspect(install / "manifests" / brand::runtime_selection_file, true);
             return marker.error == path_error::none && !marker.present;
         }
 
         std::string fresh_record(const std::string& release)
         {
-            return "show23-fresh-runtime-v1\n" + release + '\n';
+            return brand::fresh_runtime_header + release + '\n';
         }
 
         bool fresh_stage_name(std::wstring_view name)
@@ -388,7 +389,7 @@ namespace parts
 
         fs::path history_folder(const fs::path& install)
         {
-            return install / "manifests/runtime-history";
+            return install / brand::runtime_history;
         }
 
         std::string previous_runtime(const fs::path& install, const std::string& active)
@@ -528,7 +529,7 @@ namespace parts
             const auto sequence = std::to_string(++replacement);
             fixture_cut(bundle, "runtime-repair-before-file-" + sequence);
 
-            const auto temporary = parent.path / (".show23-repair-" + std::to_string(GetCurrentProcessId()) + "-" +
+            const auto temporary = parent.path / (brand::repair_stage_prefix + std::to_string(GetCurrentProcessId()) + "-" +
                 std::to_string(GetTickCount64()) + "-" + sequence);
             const auto temporary_path = extended(temporary);
             location output;
@@ -670,7 +671,7 @@ namespace parts
             if (!marker_missing(install) ||
                 !exact_manifests(target.manifests, bundle / "manifests" / release) ||
                 !remember_server_state_version(install, server_version) ||
-                !atomically_write(manifests, "runtime.txt", release + '\n')) return false;
+                !atomically_write(manifests, brand::runtime_selection_file, release + '\n')) return false;
             clean_fresh_stages(runtime.path, release);
             return true;
         };
@@ -735,7 +736,7 @@ namespace parts
         else if (!exact_runtime_files(target)) return "The previous runtime contains unverified files.";
 
         const auto manifests = inspect(install / "manifests");
-        if (!atomically_write(manifests, "runtime.txt", selection + '\n')) return "Could not select the new runtime.";
+        if (!atomically_write(manifests, brand::runtime_selection_file, selection + '\n')) return "Could not select the new runtime.";
         if (updating)
         {
             fixture_cut(bundle, "runtime-update-after-selection");

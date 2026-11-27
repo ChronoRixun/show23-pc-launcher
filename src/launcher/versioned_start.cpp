@@ -1,4 +1,5 @@
 #include "versioned_start.hpp"
+#include <brand.hpp>
 #include "show23/child_process.hpp"
 
 #include <versions/records.hpp>
@@ -36,9 +37,9 @@ namespace versioned_start
         const auto versions_root = slot.parent_path();
         const auto root = versions_root.parent_path();
         const auto folder = utils::string::path_to_utf8(slot.filename());
-        if (executable.filename() != L"show23-pc-launcher.exe" || versions_root.filename() != L"versions" ||
-            root.filename() != L"show23-pc" || !versions::valid_folder(folder) || !root.has_parent_path()) return {};
-        return {slot, versions_root, root.parent_path() / "show23-pc.exe", folder};
+        if (executable.filename() != brand::slot_executable || versions_root.filename() != brand::versions_folder ||
+            root.filename() != brand::portable_root || !versions::valid_folder(folder) || !root.has_parent_path()) return {};
+        return {slot, versions_root, root.parent_path() / brand::entry_executable, folder};
     }
 
     void initialize(const std::filesystem::path& executable)
@@ -180,7 +181,7 @@ namespace versioned_start
             property.pwszVal = const_cast<wchar_t*>(text.c_str());
             store->SetValue(key, property);
         };
-        set_string(PKEY_AppUserModel_ID, L"show23-pc.launcher");
+        set_string(PKEY_AppUserModel_ID, brand::app_user_model_id);
         set_string(PKEY_AppUserModel_RelaunchCommand, show23::quote_process_argument(resolved.bootstrap.native()));
         set_string(PKEY_AppUserModel_RelaunchIconResource, resolved.bootstrap.native() + L",0");
         set_string(PKEY_AppUserModel_RelaunchDisplayNameResource, L"@" + resolved.bootstrap.native() + L",-102");

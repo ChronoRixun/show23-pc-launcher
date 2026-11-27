@@ -1,4 +1,5 @@
 #include "std_include.hpp"
+#include <brand.hpp>
 #include "shortcuts.hpp"
 #include "versioned_start.hpp"
 #include <versions/update_fixture.hpp>
@@ -53,12 +54,12 @@ namespace show23
             try
             {
                 if (folder.empty()) return false;
-                const auto link = folder / L"show23-pc launcher.lnk";
+                const auto link = folder / brand::shortcut_file;
                 if (!should_write_shortcut(link, explicit_choice, utils::com::read_shortcut_target)) return false;
 
                 std::error_code error;
                 fs::create_directories(folder, error);
-                if (error || !utils::com::create_shortcut(launcher, link, "Launch show23-pc launcher"))
+                if (error || !utils::com::create_shortcut(launcher, link, brand::shortcut_description))
                     return false;
 
                 try { utils::properties::store(created_key, "true"); }
@@ -80,6 +81,6 @@ namespace show23
         const auto desktop = utils::com::get_desktop_path();
         const auto programs = utils::com::get_start_menu_programs_path();
         return {update(desktop, property_keys::SHORTCUT_CREATED),
-                !programs.empty() && update(programs / L"show23-pc launcher", property_keys::START_MENU_SHORTCUT_CREATED)};
+                !programs.empty() && update(programs / brand::shortcut_folder, property_keys::START_MENU_SHORTCUT_CREATED)};
     }
 }

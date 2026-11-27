@@ -1,4 +1,5 @@
 #include <std_include.hpp>
+#include <brand.hpp>
 
 #include "cef/cef_ui.hpp"
 #include "cef/cef_ui_app.hpp"
@@ -174,9 +175,9 @@ namespace cef
         CefString(&settings.browser_subprocess_path) = this->process_.get_path();
         CefString(&settings.locales_dir_path) = this->cef_path_ / "locales";
         CefString(&settings.resources_dir_path) = this->cef_path_;
-        CefString(&settings.log_file) = this->path_ / "user" / "cef-data" / "debug.log";
-        CefString(&settings.user_data_path) = this->path_ / "user" / "cef-data" / "user";
-        CefString(&settings.cache_path) = this->path_ / "user" / "cef-data" / "cache";
+        CefString(&settings.log_file) = this->path_ / brand::cef_data / "debug.log";
+        CefString(&settings.user_data_path) = this->path_ / brand::cef_data / "user";
+        CefString(&settings.cache_path) = this->path_ / brand::cef_data / "cache";
         CefString(&settings.locale) = "en-US";
 
         this->initialized_ = CefInitialize(args, settings, new cef_ui_app(), nullptr);
@@ -189,7 +190,7 @@ namespace cef
         const auto bounds = compute_startup_bounds();
 
         CefWindowInfo window_info;
-        window_info.SetAsPopup(nullptr, "show23-pc launcher"s);
+        window_info.SetAsPopup(nullptr, std::string(brand::name));
         window_info.bounds.width = bounds.width;
         window_info.bounds.height = bounds.height;
         window_info.bounds.x = bounds.x;

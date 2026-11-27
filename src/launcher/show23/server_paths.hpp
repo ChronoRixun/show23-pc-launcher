@@ -1,6 +1,7 @@
 #pragma once
 
 #include "setup.hpp"
+#include "games/game.hpp"
 
 namespace show23
 {
@@ -10,8 +11,8 @@ namespace show23
         fs::path script;
     };
 
-    inline server_files server_paths(const fs::path& component)
+    inline server_files server_paths(const fs::path& component, const games::game_descriptor& game = games::show23)
     {
-        return {component / "python/python.exe", component / "olserver.py"};
+        return {component / game.server_python, component / game.server_script};
     }
 }

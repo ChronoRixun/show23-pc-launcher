@@ -6,11 +6,14 @@
 #include <rapidjson/document.h>
 
 namespace cef { class cef_ui; }
+namespace games { struct game_descriptor; }
 
 namespace commands
 {
     struct game_entry
     {
+        const games::game_descriptor& descriptor;
+
         std::string get_game_key() const;
         std::optional<std::filesystem::path> get_install_path() const;
     };

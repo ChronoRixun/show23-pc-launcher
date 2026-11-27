@@ -1,5 +1,7 @@
 #pragma once
 
+#include <brand.hpp>
+
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -13,7 +15,7 @@ namespace versions
     inline constexpr unsigned bootstrap_version = 1;
     inline constexpr unsigned trial_starts = 2;
     inline constexpr unsigned launch_limit = 4;
-    inline constexpr char launcher_exe[] = "show23-pc-launcher.exe";
+    inline constexpr auto launcher_exe = brand::slot_executable;
 
     struct file
     {

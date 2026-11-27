@@ -70,7 +70,7 @@ namespace
         }
 
         fs::path marker() const { return request.install / "manifests" / "game-ready.txt"; }
-        fs::path record() const { return request.install / "data" / "games" / title_id / "game.json"; }
+        fs::path record() const { return request.install / "data" / "games" / "CUSA35521" / "game.json"; }
         setup_report run(const setup_progress& progress = {}) const { return run_setup(request, options, progress); }
     };
 

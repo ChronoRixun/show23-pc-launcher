@@ -65,7 +65,7 @@ namespace show23
             if (!value.IsObject() || value.MemberCount() != 4) return std::nullopt;
             const auto path = read_path(field(value, "path"));
             const auto version = string(field(value, "version"));
-            if (path.empty() || version != (update ? "1.21" : "1.00")) return std::nullopt;
+            if (path.empty() || version != (update ? games::show23.update.version : games::show23.base.version)) return std::nullopt;
             const auto& executable = field(value, "executable");
             if (!executable.IsObject() || executable.MemberCount() != 2) return std::nullopt;
             const auto digest = string(field(executable, "sha256"));
@@ -106,7 +106,7 @@ namespace show23
 
         bool executable_present(const game_folder& game)
         {
-            const auto executable = input_paths::inspect(game.path / "eboot.bin");
+            const auto executable = input_paths::inspect(game.path / games::show23.source_executable);
             return executable.present && executable.error == input_paths::path_error::none &&
                 !executable.directory && executable.length == game.executable_size;
         }
@@ -118,7 +118,7 @@ namespace show23
         writer out(buffer);
         out.StartObject();
         out.Key("schema"); out.Int(1);
-        out.Key("title_id"); out.String(title_id);
+        out.Key("title_id"); out.String(games::show23.title_id);
         out.Key("mode"); out.String(record.installed ? "installed" : "in_place");
         out.Key("base"); write_folder(out, record.base);
         if (record.update) { out.Key("update"); write_folder(out, *record.update); }
@@ -138,7 +138,7 @@ namespace show23
         const auto mode = string(field(doc, "mode"));
         const auto created = string(field(doc, "created_utc"));
         if (doc.MemberCount() != (updated ? 6u : 5u) || !schema.IsInt() || schema.GetInt() != 1 ||
-            (mode != "in_place" && mode != "installed") || string(field(doc, "title_id")) != title_id || !utc(created))
+            (mode != "in_place" && mode != "installed") || string(field(doc, "title_id")) != games::show23.title_id || !utc(created))
             return std::nullopt;
         auto base = read_folder(field(doc, "base"), false);
         if (!base) return std::nullopt;
@@ -149,7 +149,7 @@ namespace show23
 
     fs::path game_directory(const fs::path& install)
     {
-        return install / "data" / "games" / title_id;
+        return install / games::show23.game_directory;
     }
 
     bool installed_paths_match(const game_record& record, const fs::path& install)
@@ -166,13 +166,13 @@ namespace show23
     game_presence inspect_game(const fs::path& install)
     {
         game_presence result;
-        const auto marker_path = install / "manifests" / "game-ready.txt";
+        const auto marker_path = install / games::show23.ready_marker;
         if (input_paths::inspect(marker_path).error == input_paths::path_error::missing) return result;
         result.state = record_state::invalid;
-        const auto bytes = read_small(install / "data" / "games" / title_id / "game.json", 256 * 1024);
+        const auto bytes = read_small(game_directory(install) / games::show23.record_file, 256 * 1024);
         if (bytes) result.record = decode_game(*bytes, result.source_path);
         const auto marker = read_small(marker_path, 32);
-        if (!marker || *marker != std::string(title_id) + '\n')
+        if (!marker || *marker != games::show23.ready_text)
         {
             result.record.reset();
             return result;

@@ -38,7 +38,7 @@ namespace release_source
         {
             const utils::http::headers headers{
                 {"Accept", "application/vnd.github+json"},
-                {"User-Agent", "show23-pc-launcher"},
+                {"User-Agent", brand::user_agent},
                 {"X-GitHub-Api-Version", "2022-11-28"},
             };
             const auto result = utils::http::get_data(url, {}, headers, {}, 15, 0);

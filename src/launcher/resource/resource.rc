@@ -4,6 +4,7 @@
 
 #include "std_include.hpp"
 #include "version.h"
+#include "../../common/brand.hpp"
 
 #define APSTUDIO_READONLY_SYMBOLS
 /////////////////////////////////////////////////////////////////////////////
@@ -63,19 +64,19 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "show23-pc launcher contributors"
+            VALUE "CompanyName", LAUNCHER_BRAND_CONTRIBUTORS
 #ifdef _DEBUG
-            VALUE "FileDescription", "show23-pc launcher (DEBUG)"
+            VALUE "FileDescription", LAUNCHER_BRAND_DEBUG_NAME
 #else
-            VALUE "FileDescription", "show23-pc launcher"
+            VALUE "FileDescription", LAUNCHER_BRAND_NAME
 #endif
             VALUE "FileVersion", VERSION_FILE
-            VALUE "InternalName", "show23-pc"
+            VALUE "InternalName", LAUNCHER_BRAND_ROOT
             VALUE "LegalCopyright", "GPL-3.0. See README Credits for attribution."
             VALUE "Licence", "GPLv3"
-            VALUE "Info", "https://github.com/ChronoRixun/show23-pc-launcher"
-			      VALUE "OriginalFilename", "show23-pc.exe"
-            VALUE "ProductName", "show23-pc launcher"
+            VALUE "Info", LAUNCHER_BRAND_PROJECT_URL
+			      VALUE "OriginalFilename", LAUNCHER_BRAND_ENTRY_EXE
+            VALUE "ProductName", LAUNCHER_BRAND_NAME
             VALUE "ProductVersion", VERSION_RELEASE
         END
     END
@@ -94,7 +95,7 @@ IDI_ICON_1 ICON "icon.ico"
 
 STRINGTABLE
 BEGIN
-    102 "show23-pc launcher"
+    102 LAUNCHER_BRAND_NAME
 END
 
 

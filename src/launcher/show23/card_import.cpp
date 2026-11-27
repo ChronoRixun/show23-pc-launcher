@@ -1,4 +1,5 @@
 #include "std_include.hpp"
+#include "games/game.hpp"
 #include "card_import.hpp"
 #include "child_process.hpp"
 #include "play_session.hpp"
@@ -35,7 +36,7 @@ namespace show23
 
         utils::named_mutex& activity_mutex()
         {
-            static utils::named_mutex mutex("show23-pc-local-server-activity");
+            static utils::named_mutex mutex(games::show23.activity_mutex);
             return mutex;
         }
 
@@ -119,7 +120,7 @@ namespace show23
 
     std::optional<card_status> read_card_status(const fs::path& install)
     {
-        const auto cache = inspect(install / "data/import-cache");
+        const auto cache = inspect(install / games::show23.import_cache);
         if (cache.error != path_error::none || !cache.directory) return std::nullopt;
         std::optional<card_status> newest;
         std::error_code error;

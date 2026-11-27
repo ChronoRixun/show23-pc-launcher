@@ -11,8 +11,6 @@
 namespace show23
 {
     namespace fs = std::filesystem;
-    inline constexpr auto game_id = "show23";
-    inline constexpr auto title_id = "CUSA35521";
 
     enum class source_kind { package, folder, automatic };
 

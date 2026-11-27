@@ -1,4 +1,5 @@
 #include "process.hpp"
+#include <brand.hpp>
 #include "ui.hpp"
 #include <versions/bootstrap_update_fixture.hpp>
 #include <versions/decision.hpp>
@@ -516,7 +517,7 @@ namespace bootstrap
         path.resize(length);
         session app;
         app.executable = path;
-        app.root = app.executable.parent_path() / "show23-pc/versions";
+        app.root = app.executable.parent_path() / brand::portable_versions_path;
         app.args = parse_arguments();
         if (app.args.manual) return select_manual_folder(app.root);
         app.fixture_run = fixture::enabled(app.root.parent_path());
