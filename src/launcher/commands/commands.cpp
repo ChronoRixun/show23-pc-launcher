@@ -16,6 +16,7 @@
 #include "show23/shortcuts.hpp"
 #include "show23/unpacker.hpp"
 #include "updater/launcher_update.hpp"
+#include "updater/launcher_move.hpp"
 #include "updater/part_store.hpp"
 #include "updater/release_source.hpp"
 
@@ -913,6 +914,71 @@ namespace commands
         for (auto& [key, session] : sessions()) session.stop_workers();
     }
 
+    // What keeps the move to the show-pc launcher from starting now (restart_launcher's rules, plus a
+    // launcher update being downloaded).
+    const char* move_block()
+    {
+        for (auto& [key, session] : sessions())
+        {
+            const auto install = session.descriptor.install_folder();
+            std::lock_guard lock(session.verify.mutex);
+            if (session.play_active()) return "playing";
+            if (session.importing_cards.load()) return "cards";
+            if (session.setup_busy) return "setup";
+            if (session.verify.busy) return "verify";
+            if (session.runtime_worker_busy || (install && parts::runtime_in_use(*install))) return "runtime";
+        }
+        rapidjson::Document update;
+        launcher_update::write_status(update, update.GetAllocator());
+        if (update.HasMember("state") && update["state"].IsString() && std::string_view(update["state"].GetString()) == "downloading")
+            return "update";
+        return nullptr;
+    }
+
+    namespace
+    {
+        void register_move(cef::cef_ui& ui)
+        {
+            const auto status = [](rapidjson::Document& response)
+            {
+                rapidjson::Value value;
+                launcher_move::write_status(value, response.GetAllocator());
+                response.CopyFrom(value, response.GetAllocator());
+                const auto* busy = move_block();
+                response.AddMember("busy", rapidjson::StringRef(busy ? busy : ""), response.GetAllocator());
+            };
+            ui.add_command("get-move-to-show-pc", [status](const auto&, rapidjson::Document& response)
+            {
+                status(response);
+            });
+            ui.add_command("check-move-to-show-pc", [status](const auto&, rapidjson::Document& response)
+            {
+                launcher_move::check();
+                status(response);
+            });
+            ui.add_command("start-move-to-show-pc", [](const auto&, rapidjson::Document& response)
+            {
+                const auto* blocked = launcher_move::start(move_block);
+                response.SetObject();
+                auto& a = response.GetAllocator();
+                response.AddMember("started", blocked == nullptr, a);
+                response.AddMember("blocked", rapidjson::StringRef(blocked ? blocked : ""), a);
+            });
+            ui.add_command("finish-move-to-show-pc", [&ui](const auto&, rapidjson::Document& response)
+            {
+                const auto* blocked = launcher_move::finish(move_block);
+                response.SetObject();
+                auto& a = response.GetAllocator();
+                response.AddMember("started", blocked == nullptr, a);
+                response.AddMember("blocked", rapidjson::StringRef(blocked ? blocked : ""), a);
+                if (blocked) return;
+                // show-pc waits for this launcher's mutexes: close now, and end the process if closing stalls.
+                launcher_move::close_soon();
+                ui.close_browser();
+            });
+        }
+    }
+
     void register_all_commands(cef::cef_ui& ui)
     {
         static command_context context;
@@ -921,6 +987,7 @@ namespace commands
         support_commands::register_commands(ui, context);
         register_settings(ui);
         register_updates(ui);
+        register_move(ui);
         auto& session = sessions().at(games::show23.key);
         session.register_game(ui);
         session.register_cards(ui);
@@ -950,6 +1017,7 @@ namespace commands
                 static const auto started = []
                 {
                     launcher_update::cleanup();
+                    try { launcher_move::note_moved(); } catch (...) {}
                     if (utils::flags::has_flag("-trial"))
                         try { show23::update_shortcuts(false); } catch (...) {}
                     return true;

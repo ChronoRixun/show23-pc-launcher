@@ -526,3 +526,7 @@ svg.icon { width: 16px; height: 16px; }
 .cards-panel .actions { margin-top: 14px; }
 #cards-progress { display: block; width: 100%; height: 10px; margin-top: 8px; accent-color: var(--accent); }
 #cards-result { overflow-wrap: anywhere; }
+.move-card { border-color: var(--accent); }
+.move-card > p, #move-progress-row { margin: 0 0 12px; }
+.move-card .actions { margin-top: 14px; }
+#move-progress { display: block; width: 100%; height: 10px; margin-top: 8px; accent-color: var(--accent); }

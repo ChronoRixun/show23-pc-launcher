@@ -314,8 +314,22 @@ def run(out):
                 expect(settings["playerName"], "Fixture Player")
                 return {"cards": cards, "mods": mods, "settings": settings}
 
+            def move_offline():
+                # A test instance is offline: the move to the show-pc launcher never asks a feed or starts.
+                status = launcher.command("get-move-to-show-pc")
+                assert status["eligible"] and status["offline"] and status["state"] == "idle", status
+                expect(Path(status["folder"]), top / f"show-pc-test-{name.lower()}")
+                expect(Path(status["source"]), data)
+                expect(launcher.command("check-move-to-show-pc")["state"], "idle")
+                expect(launcher.command("start-move-to-show-pc"), {"started": False, "blocked": "offline"})
+                expect(launcher.command("finish-move-to-show-pc"), {"started": False, "blocked": "missing"})
+                assert launcher.evaluate("document.getElementById('move-card').hidden") is True
+                assert not (top / f"show-pc-test-{name.lower()}").exists() and not (top / "show-pc.exe").exists()
+                return status
+
             for feature, check in (
-                ("test-instance-and-page", isolation), ("fixture-setup", setup), ("fixture-dry-run", fixture_dry_run),
+                ("test-instance-and-page", isolation), ("move-offline", move_offline),
+                ("fixture-setup", setup), ("fixture-dry-run", fixture_dry_run),
                 ("fixture-play-start", play_start), ("fixture-commands-busy", busy),
                 ("fixture-play-stop", play_stop), ("fixture-verify-files", verify), ("show23-without-game", show23_no_game),
                 ("show23-offline-commands", show23_offline_commands),

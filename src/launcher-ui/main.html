@@ -14,6 +14,7 @@
     <script defer src="./assets/js/ui/toast.js"></script>
     <script defer src="./assets/js/app/mods-view.js"></script>
     <script defer src="./assets/js/app/launcher-update.js"></script>
+    <script defer src="./assets/js/app/move-view.js"></script>
     <script defer src="./assets/js/app/main.js"></script>
 </head>
 <body>
@@ -95,6 +96,21 @@
                         </div>
                     </header>
                     <div class="home-details">
+                        <section id="move-card" class="panel move-card" aria-labelledby="move-title" hidden>
+                            <h2 class="section-h" id="move-title" data-i18n="move.title">Move to the show-pc launcher</h2>
+                            <p id="move-text"></p>
+                            <p id="move-stays" class="hint"></p>
+                            <p id="move-back" class="hint"></p>
+                            <div id="move-progress-row" hidden>
+                                <label id="move-progress-text" for="move-progress"></label>
+                                <progress id="move-progress" max="1"></progress>
+                            </div>
+                            <p id="move-status" class="status-line" role="status" hidden></p>
+                            <div class="actions">
+                                <button type="button" id="move-start" class="btn btn-primary" data-i18n="move.start">Move to show-pc launcher</button>
+                                <button type="button" id="move-open" class="btn btn-secondary" data-i18n="move.open" hidden>Open show-pc launcher</button>
+                            </div>
+                        </section>
                         <section id="play-result" class="panel" aria-live="polite" hidden>
                             <p id="play-result-text"></p>
                             <pre id="play-result-log" class="log" hidden></pre>

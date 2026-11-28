@@ -34,3 +34,17 @@ Play rechecks the active runtime. The embedded interpreter prepares and verifies
 Fresh setup records the initial server version in `manifests/server-state-version.txt`. It refuses an existing server state file. The launcher updater changes its own version folder independently of the selected runtime. Runtime activation holds the exclusive lease and Play activity lock, publishes the verified new slot and its predecessor record, and replaces `runtime.txt` last. Before that replacement, the preceding slot continues to work. Retrying can reuse matching inactive files.
 
 Play raises the server floor before starting a newer server. Manual Play records it before handing off to the timed session. Runtime restoration, Play, card import and Repair enforce this floor. Runtime activation and restoration write only runtime files and manifests. Standalone server executables still need their own check of the state file's writer version.
+
+
+## Moving to the show-pc launcher
+
+Release 0.3.0 offers players a move to the show-pc launcher ([launcher_move.hpp](../src/launcher/updater/launcher_move.hpp)). Nothing changes until the player presses the button on the Home card.
+
+- The card appears when the show-pc launcher's repository has a release on this launcher's update channel, or when a show-pc launcher is already beside this one. Offline mode never looks for one.
+- The move is refused while Play, card import, Setup, Verify Files, a runtime check or change, or a launcher update download is active.
+- The release's `launcher.json`, `SHA256SUMS.txt` and portable ZIP are checked as this launcher checks its own updates. Downloads are allowed only from that one repository's release files.
+- Only `show-pc.exe` and the `show-pc` folder of the ZIP are extracted, into `.show-pc-move` beside `show23-pc.exe`, and then moved into place. An existing `show-pc.exe` or `show-pc` folder is never replaced. An interrupted move is cleaned up at the next start, or finished there when its folder was already in place.
+- `show-pc\user\migrate-from.txt` names this launcher's data folder: the portable `show23-pc` folder, or `%LOCALAPPDATA%\show23-pc` when not portable.
+- The launcher starts `show-pc.exe` and closes, so its two named mutexes are gone within seconds; the show-pc import waits up to 60 seconds for them. A close that stalls ends the process after 40 seconds.
+- When `show-pc\user\migrated.txt` records a finished import of this data folder, this launcher's next start sets `launcher-auto-shortcuts` to `false`. Nothing else in its own folder, its properties or the game install changes.
+- A test instance uses `show-pc-test-<name>` for the show-pc folder and passes its test-instance flags to `show-pc.exe`.

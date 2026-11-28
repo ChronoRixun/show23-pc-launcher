@@ -5,6 +5,7 @@
 #include "games/dry_run.hpp"
 #include "show23/shortcuts.hpp"
 #include "updater/launcher_update.hpp"
+#include "updater/launcher_move.hpp"
 #include "versioned_start.hpp"
 #include "show23/child_process.hpp"
 #include "show23/card_import.hpp"
@@ -164,6 +165,7 @@ namespace
 
         cef::cef_ui::work();
         commands::stop_workers();
+        launcher_move::stop();
         launcher_update::stop();
     }
 
@@ -319,6 +321,7 @@ namespace
         while (versioned_start::status() == versioned_start::gate::waiting) Sleep(25);
         if (!versioned_start::unlocked()) return 3;
         launcher_update::cleanup();
+        launcher_move::note_moved();
 
         utils::io::write_file(data / "fixture-channel.txt",
             release_channel::channel_name(release_source::current_channel()));
@@ -537,11 +540,28 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
         // Persistent equivalent of -offline, settable from the Settings page.
         if (utils::properties::load(property_keys::OFFLINE_MODE) == "true") utils::flags::add_flag("offline");
 
+        bool fixture_feed = false;
 #ifdef SHOW23_UPDATE_FIXTURE
-        if (utils::flags::has_flag("-update-fixture")) return run_update_fixture(path);
+        if (utils::flags::has_flag("-update-fixture"))
+        {
+            if (versions::fixture::setting("SHOW23_FIXTURE_ACTION") != "ui") return run_update_fixture(path);
+            // A versioned test instance with its page. A test window is never shown, so confirm here,
+            // as the page does once its window is visible.
+            if (!versioned_start::confirm()) return 2;
+        }
+        fixture_feed = !utils::http::fixture_origin().empty();
 #endif
-        if (test) utils::flags::add_flag("offline");
-        try { if (versioned_start::unlocked()) show23::update_shortcuts(false); }
+        // A test instance stays offline, except in a fixture build pointed at a loopback fixture feed:
+        // then every release request goes only to that feed (utils/http.cpp).
+        if (test && !fixture_feed) utils::flags::add_flag("offline");
+        try
+        {
+            if (versioned_start::unlocked())
+            {
+                launcher_move::note_moved();
+                show23::update_shortcuts(false);
+            }
+        }
         catch (...) { printf("Error creating shortcuts\n"); }
 
         show_window(lib, path);

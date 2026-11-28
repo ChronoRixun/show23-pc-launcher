@@ -37,5 +37,12 @@ namespace release_source
 
     // Where a file of `chosen` is: by its tag (never releases/latest).
     bool allowed_download_url(std::string_view url);
+
+    // The move to the neutral launcher (launcher_move.hpp) may download exactly one more repository's
+    // release files: brand::move_repository. Its answers are kept for this run only, never in the
+    // properties. The rule itself is launcher_move::download_allowed: <origin>/<repo>/releases/download/
+    // <tag>/<file>, one plain tag and file name, no query, fragment, escape or dot segment.
+    bool allowed_move_download_url(std::string_view url);
+    release_channel::outcome resolve_move(release_channel::channel channel, const std::vector<std::string>& required);
     std::string file_url(const std::string& repo, const release_channel::release& chosen, const std::string& file);
 }

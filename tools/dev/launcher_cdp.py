@@ -167,7 +167,8 @@ def attach(name, port, process=None, timeout=25):
                     "typeof window.executeCommand === 'function' ? window.executeCommand('get-test-instance') : null")
                 if identity == name.lower():
                     return launcher
-                if identity is not None:
+                # A launcher still confirming its start answers only its startup commands.
+                if isinstance(identity, str):
                     raise RuntimeError(f"The debugging port belongs to a different instance: {identity!r}")
             except BaseException:
                 connection.close()

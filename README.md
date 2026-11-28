@@ -26,6 +26,12 @@ The release includes Setup, Play, Diamond Dynasty against the local server and o
 
 The first native release, 0.2.0, used a fresh ZIP and a new game install. Native installs from 0.2.0 can update in place. Earlier releases remain available on the Releases page.
 
+### Moving to the show-pc launcher
+
+From 0.3.0, Home offers a move to the show-pc launcher, the new launcher for this game and, later, other games. The card appears once a show-pc launcher release is available on your update channel. Nothing happens until you press **Move to show-pc launcher**. The move downloads and checks the show-pc launcher, places `show-pc.exe` and a `show-pc` folder beside `show23-pc.exe`, opens it and closes this launcher. The show-pc launcher brings over your settings and uses your game install where it is: nothing in the install is copied or moved.
+
+This launcher stays installed and stops recreating its shortcuts. To go back, close the show-pc launcher and open `show23-pc.exe`. Going back works until the show-pc launcher installs a newer engine and server and you play with them. The move waits while you play, import cards, set up, verify files or change the engine and server, and it never replaces a `show-pc.exe` or `show-pc` folder that is already there.
+
 ### Play
 
 Press **Play**. The first launch prepares game files and can take a few minutes. The game creates fresh saves and shows its first-launch tutorial. **Stop** cancels preparation or Play. When you close the game, the local server stops too.
@@ -107,6 +113,8 @@ msbuild build/show23-pc.sln /m /p:Configuration=Release /p:Platform=x64
 
 The engine folder supplies `MANIFEST.tsv`, the executable, DLLs, defaults and preparation scripts. The server folder supplies the Python program, its replies and tables, embedded Python, and optional local Pillow files. The packager reads local files and creates the portable archive, `launcher.json` and `SHA256SUMS.txt`. `package-portable.ps1` accepts the same inputs. To stage a runtime without an archive, use `stage-runtime.ps1` with those inputs and a fresh `-OutDir`.
 
+To ship the bundled runtime of a published release unchanged, as 0.3.0 does with 0.2.8's, pass `--runtime-from <published portable ZIP>` to `tools/package-versioned.py` instead of `--engine` and `--server`. Every carried file is checked against that release's sealed inventory and part manifests.
+
 Before publishing, fill in the corresponding-source link in `tools/engine-source.txt`. Provide the bundled libraries' required licence texts and notices under `LICENSES/` in the engine input and list them in its manifest. For later releases, use `-MinLauncher` to name the oldest compatible native launcher when offering an in-app update.
 
 ### Update channels
@@ -125,6 +133,8 @@ The launcher does not send game paths, game files, saves, content packs or diagn
 | `https://github.com/ChronoRixun/show23-pc-launcher/releases/download/<tag>/<asset>` | After the player approves an update. Assets are `launcher.json`, `SHA256SUMS.txt` and `show23-pc-<version>-win64-native-portable.zip` |
 | `https://release-assets.githubusercontent.com/…` and `https://objects.githubusercontent.com/…` | When GitHub redirects a release asset download |
 | `https://github.com/ChronoRixun/show23-pc-launcher/releases/tag/v<version>` | Opens the offered version's release page in the default browser when requested from the updater |
+| `https://api.github.com/repos/ChronoRixun/show-pc-launcher/releases/latest` on Stable, or `https://api.github.com/repos/ChronoRixun/show-pc-launcher/releases?per_page=30` on Beta | When Home opens, to offer the move to the show-pc launcher; not after the move and not with a show-pc launcher already beside this one |
+| `https://github.com/ChronoRixun/show-pc-launcher/releases/download/<tag>/<asset>` | After the player presses Move to show-pc launcher. Assets are `launcher.json`, `SHA256SUMS.txt` and `show-pc-<version>-win64-native-portable.zip` |
 | `https://mlb23.theshow.com/apis/items.json?type=mlb_card&page=<n>` and the picture addresses that list names | Only when the player chooses Import special cards. The bundled server makes these requests, at least 750 ms apart, with a generic user agent and nothing about the player |
 
 The embedded interface uses `http://show23-pc.invalid/` internally. CEF serves that origin from local files and native commands. The default browser and Windows handle their own networking, including certificate validation. Play starts the local server on 127.0.0.1 and the game talks only to it. Use `-offline` at startup or enable **Offline mode** in Settings and restart to disable the launcher's release contacts and the card import.

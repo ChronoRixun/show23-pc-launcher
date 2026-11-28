@@ -56,9 +56,23 @@ namespace brand
     inline constexpr auto server_python = "python/python.exe";
     inline constexpr auto server_script = "olserver.py";
 
+    // The neutral launcher this release offers to move to (updater/launcher_move.hpp). Its tree goes
+    // beside this one: <top>\show-pc.exe and <top>\show-pc\. Only its release downloads are allowed.
+    inline constexpr auto move_repository = "ChronoRixun/show-pc-launcher";
+    inline constexpr auto move_root = "show-pc";
+    inline constexpr auto move_entry_executable = "show-pc.exe";
+    inline constexpr auto move_slot_executable = "show-pc-launcher.exe";
+    inline constexpr auto move_record_prefix = "show-pc";
+    inline constexpr auto move_display_name = "show-pc launcher";
+
     inline std::string archive_stem(std::string_view version)
     {
         return std::string(LAUNCHER_BRAND_ROOT "-").append(version).append(LAUNCHER_BRAND_ARCHIVE_SUFFIX);
+    }
+
+    inline std::string move_archive_stem(std::string_view version)
+    {
+        return std::string("show-pc-").append(version).append(LAUNCHER_BRAND_ARCHIVE_SUFFIX);
     }
 
     inline std::string archive_slot_prefix(std::string_view version)

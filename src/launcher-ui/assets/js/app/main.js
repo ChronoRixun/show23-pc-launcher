@@ -1156,7 +1156,10 @@
             paintStartup();
             await gameState();
         }
-        if (!state.startup.deferred) await window.LauncherUpdate.init();
+        if (!state.startup.deferred) {
+            if (window.MoveView) window.MoveView.init().catch(console.error);
+            await window.LauncherUpdate.init();
+        }
     }
 
     init().catch(console.error);

@@ -185,6 +185,59 @@ def stage_runtime(release, tag, engine, server, manual_mode=None, server_license
     (release / "manifests/runtime.txt").write_bytes((tag + "\n").encode("ascii"))
 
 
+def read_inventory(data):
+    text = data.decode("ascii")
+    body, _, seal = text.rpartition("end ")
+    if not seal.endswith("\n") or hashlib.sha256(body.encode("ascii")).hexdigest() != seal[:-1]:
+        raise ValueError("The published version inventory is not sealed.")
+    lines = body.splitlines()
+    if lines[:1] != [f"{BRAND['RECORD_PREFIX']} version 1"]:
+        raise ValueError("The published version inventory has another header.")
+    files = {}
+    for line in lines[4:]:
+        kind, checksum, size, name = line.split(" ", 3)
+        if kind != "file" or name in files:
+            raise ValueError("Invalid published version inventory entry.")
+        files[name] = (checksum, int(size))
+    return files
+
+
+def copy_published_runtime(release, archive_path):
+    """Carry a published release's bundled runtime over byte for byte: runtime/<v>, manifests/<v>,
+    manifests/runtime.txt and the engine and server notices, each checked against that release's sealed
+    inventory and the part manifests. Returns the runtime's version."""
+    pattern = re.compile(rf"[^/]+/{re.escape(BRAND['ROOT'])}/{re.escape(BRAND['VERSIONS'])}/[^/]+/version\.txt")
+    with ZipFile(archive_path) as archive:
+        slots = [name for name in archive.namelist() if pattern.fullmatch(name)]
+        if len(slots) != 1:
+            raise ValueError("The published package must hold exactly one launcher version.")
+        prefix = slots[0][:-len("version.txt")]
+        inventory = read_inventory(archive.read(slots[0]))
+        tag = archive.read(prefix + "manifests/runtime.txt").decode("ascii").strip()
+        version(tag)
+        wanted = sorted(name for name in inventory if name == "manifests/runtime.txt" or name == "LICENSES/server.txt"
+                        or name.startswith((f"runtime/{tag}/", f"manifests/{tag}/", "LICENSES/engine/")))
+        for name in wanted:
+            data = archive.read(prefix + name)
+            if (hashlib.sha256(data).hexdigest(), len(data)) != inventory[name] or not safe_path(name):
+                raise ValueError(f"The published package's file does not match its inventory: {name}")
+            target = release / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+    for part, folder in PARTS.items():
+        manifest = json.loads((release / "manifests" / tag / (part + ".json")).read_bytes())
+        if manifest["part"] != part or manifest["version"] != tag:
+            raise ValueError(f"The published {part} manifest does not describe runtime {tag}.")
+        listed = {entry["path"]: entry for entry in manifest["files"]}
+        if listed.keys() != tree(release / "runtime" / tag / folder).keys():
+            raise ValueError(f"The published {part} files do not match their manifest.")
+        for name, entry in listed.items():
+            path = release / "runtime" / tag / folder / name
+            if path.stat().st_size != entry["size"] or digest(path) != entry["sha256"]:
+                raise ValueError(f"The published {part} file does not match its manifest: {name}")
+    return tag
+
+
 def launcher_notices(release):
     licenses = {
         "launcher-GPL-3.0.txt": "LICENSE", "browser.txt": "deps/cef/LICENSE.txt",
@@ -260,7 +313,7 @@ def staging(out):
         shutil.rmtree(root)
 
 
-def package(tag, floor, engine, server, out, manual_mode=None, server_license=None):
+def package(tag, floor, engine, server, out, manual_mode=None, server_license=None, runtime_from=None):
     if version(floor) > version(tag):
         raise ValueError("The first versioned tag cannot be newer than this release.")
     channel = "beta" if "-beta." in tag else "stable"
@@ -289,7 +342,14 @@ def package(tag, floor, engine, server, out, manual_mode=None, server_license=No
                 raise ValueError(f"Release build asset missing: {required.name}")
         copy_tree(cef, release / "cef/release")
         copy_tree(ui, release / "ui")
-        stage_runtime(release, tag, engine, server, manual_mode, server_license)
+        if runtime_from is not None:
+            bundled = copy_published_runtime(release, runtime_from)
+            for part in PARTS:
+                manifest = json.loads((release / "manifests" / bundled / (part + ".json")).read_bytes())
+                if version(manifest["min_launcher"]) > version(tag):
+                    raise ValueError(f"The carried-over {part} needs a newer launcher than {tag}.")
+        else:
+            stage_runtime(release, tag, engine, server, manual_mode, server_license)
         if not (release / "LICENSES/server.txt").is_file():
             raise ValueError("Supply the staged server licence with --server-license.")
         launcher_notices(release)
@@ -327,13 +387,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", default=(REPO / "tools/release-version.txt").read_text(encoding="ascii").strip())
     parser.add_argument("--min-launcher")
-    parser.add_argument("--engine", type=Path, required=True)
-    parser.add_argument("--server", type=Path, required=True)
+    parser.add_argument("--engine", type=Path)
+    parser.add_argument("--server", type=Path)
+    parser.add_argument("--runtime-from", type=Path,
+                        help="Carry the bundled runtime of this published portable ZIP over unchanged")
     parser.add_argument("--manual-mode", type=Path)
     parser.add_argument("--server-license", type=Path)
     parser.add_argument("--out", type=Path, default=REPO / "dist")
     parser.add_argument("--stage-only", action="store_true", help="Stage only the runtime into a new output folder")
     args = parser.parse_args()
+    if args.runtime_from is None and (args.engine is None or args.server is None):
+        parser.error("Supply --engine and --server, or --runtime-from.")
+    if args.runtime_from is not None and (args.stage_only or args.engine or args.server):
+        parser.error("--runtime-from replaces --engine, --server and --stage-only.")
     try:
         if args.stage_only:
             if args.out.exists():
@@ -346,6 +412,6 @@ if __name__ == "__main__":
             print(f"Staged runtime {args.version} in {args.out}")
         else:
             package(args.version, args.min_launcher or FIRST_NATIVE, args.engine, args.server, args.out,
-                    args.manual_mode, args.server_license)
+                    args.manual_mode, args.server_license, args.runtime_from)
     except (OSError, ValueError, KeyError, TypeError) as error:
         sys.exit(str(error))

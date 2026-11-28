@@ -4,6 +4,9 @@
 #include <versions/records.hpp>
 #include <versions/update_fixture.hpp>
 #include "release_resolver.hpp"
+#include "launcher_move.hpp"
+
+#include <map>
 
 #include <utils/http.hpp>
 #include <utils/flags.hpp>
@@ -74,6 +77,42 @@ namespace release_source
             }};
             return resolver;
         }
+
+        // The move's answers: the same network, a cache in memory only.
+        release_resolver::resolver& move_resolver()
+        {
+            static std::mutex mutex;
+            static std::map<std::string, std::string> kept;
+            static release_resolver::resolver resolver{{
+                get,
+                [](const std::string& key) -> std::optional<std::string>
+                {
+                    std::lock_guard lock(mutex);
+                    const auto found = kept.find(key);
+                    if (found == kept.end()) return std::nullopt;
+                    return found->second;
+                },
+                [](const std::string& key, const std::string& value)
+                {
+                    std::lock_guard lock(mutex);
+                    kept[key] = value;
+                },
+                []
+                {
+                    return std::chrono::steady_clock::now();
+                },
+                api_base,
+            }};
+            return resolver;
+        }
+
+        std::string move_origin()
+        {
+#ifdef SHOW23_UPDATE_FIXTURE
+            if (const auto local = utils::http::fixture_origin(); !local.empty()) return local;
+#endif
+            return "https://github.com";
+        }
     }
 
     channel current_channel()
@@ -136,6 +175,21 @@ namespace release_source
             return url.starts_with(local + path);
 #endif
         return url.starts_with("https://github.com" + path);
+    }
+
+    bool allowed_move_download_url(const std::string_view url)
+    {
+        return launcher_move::download_allowed(url, move_origin(), brand::move_repository);
+    }
+
+    release_channel::outcome resolve_move(const channel value, const std::vector<std::string>& required)
+    {
+        auto outcome = move_resolver().resolve(brand::move_repository, value, required, false,
+                                               utils::flags::has_flag("offline"));
+        if (!outcome.chosen)
+            utils::logger::write("release channel: {} ({}): {}", brand::move_repository,
+                                 release_channel::channel_name(value), outcome.error);
+        return outcome;
     }
 
     std::string file_url(const std::string& repo, const release_channel::release& chosen, const std::string& file)
