@@ -21,6 +21,7 @@
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     const working = new Set(['checking', 'downloading', 'extracting']);
     const shown = new Set(['available', 'downloading', 'extracting', 'ready', 'started', 'failed', 'present', 'partial', 'moved']);
+    const busyReasons = new Set(['playing', 'cards', 'setup', 'verify', 'runtime', 'update']);
 
     function megabytes(bytes) {
         return `${Math.max(1, Math.round((bytes || 0) / (1024 * 1024)))} MB`;
@@ -66,6 +67,7 @@
                 this.render();
                 await this.follow();
             }
+            this.watch();
         },
 
         async refresh() {
@@ -76,6 +78,18 @@
             }
             this.render();
             return this.status;
+        },
+
+        // Keep the controls in sync with work started elsewhere in the launcher.
+        watch() {
+            if (!this.status || !shown.has(this.status.state) || this.status.state === 'started') return;
+            setTimeout(async () => {
+                if (!this.polling && !this.finishing) {
+                    if (busyReasons.has(this.blocked)) this.blocked = '';
+                    await this.refresh();
+                }
+                this.watch();
+            }, 1000);
         },
 
         // Polls while the backend looks for, downloads or unpacks the show-pc launcher. A finished
@@ -173,10 +187,10 @@
 
             const busy = s.busy || '';
             let line = '';
-            if (state === 'starting' || state === 'ready' || state === 'started') line = t('move.starting');
+            if (state === 'starting' || state === 'started') line = t('move.starting');
             else if (state === 'failed') line = t('move.failed', { detail: s.error || '' });
             if (this.blocked) line = t('move.blocked.' + this.blocked);
-            else if (busy && (state === 'available' || state === 'failed' || state === 'present' || state === 'moved'))
+            else if (busy && (state === 'available' || state === 'failed' || state === 'ready' || state === 'present' || moved))
                 line = t('move.blocked.' + busy);
             setText('move-status', line);
 
@@ -187,7 +201,7 @@
             put(start, 'hidden', !(state === 'available' || state === 'failed' || transferring));
             put(start, 'disabled', transferring || !!busy);
             const open = el('move-open');
-            put(open, 'hidden', !(state === 'present' || moved));
+            put(open, 'hidden', !(state === 'ready' || state === 'present' || moved));
             put(open, 'disabled', !!busy || this.finishing);
         }
     };

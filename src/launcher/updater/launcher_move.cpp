@@ -31,6 +31,7 @@ namespace launcher_move
         using release_channel::channel;
         constexpr auto sums_name = "SHA256SUMS.txt";
         constexpr auto manifest_name = "launcher.json";
+        constexpr auto owner_name = "owner.txt";
         constexpr std::uint64_t manifest_limit = 256 * 1024;
         constexpr std::size_t record_limit = 64 * 1024;
         // The show-pc import waits 60 s for this launcher's mutexes; a stuck shutdown ends well before.
@@ -132,10 +133,18 @@ namespace launcher_move
             return import_finished(versions::read_record(where.data / "user" / done_file, record_limit), where.old_root);
         }
 
-        // Only the move's own folder, and only when nothing inside it is linked.
-        void remove_work(const fs::path& work)
+        bool owns_work(const places& where)
         {
-            if (work.filename() != work_folder || !plain_directory(work)) return;
+            const auto work = where.top / work_folder;
+            return plain_directory(work) &&
+                versions::read_record(work / owner_name, record_limit) == encode_request(where.old_root);
+        }
+
+        // Only the move's own folder, and only when nothing inside it is linked.
+        void remove_work(const places& where)
+        {
+            if (!owns_work(where)) return;
+            const auto work = where.top / work_folder;
             std::error_code error;
             for (fs::recursive_directory_iterator it(work, error), end; !error && it != end; it.increment(error))
                 if (!versions::plain_path(it->path())) return;
@@ -148,8 +157,8 @@ namespace launcher_move
         // request but not show-pc.exe; otherwise discard the leftovers.
         void recover(const places& where)
         {
+            if (!owns_work(where)) return;
             const auto work = where.top / work_folder;
-            if (!path_present(work)) return;
             const auto staged = work / "tree" / brand::move_entry_executable;
             std::error_code error;
             if (fs::is_regular_file(staged, error) && !path_present(where.exe) && plain_directory(where.data) &&
@@ -157,7 +166,7 @@ namespace launcher_move
                 versions::plain_path(staged) && versions::plain_path(where.exe, true) &&
                 move_path(staged, where.exe))
                 utils::logger::write("move to show-pc: finished placing {}", utils::string::path_to_utf8(where.exe));
-            remove_work(work);
+            remove_work(where);
         }
 
         std::optional<std::string> fetch_small(const std::string& url, std::uint64_t limit)
@@ -304,7 +313,11 @@ namespace launcher_move
         std::string run_move(const release& chosen)
         {
             const auto where = locate();
+            const auto work = where.top / work_folder;
+            recover(where);
             if (present(where) != presence::none) return "exists";
+            if (path_present(work))
+                return "The folder .show-pc-move already exists beside this launcher. Move it out of the way to try again.";
             const auto receipt = fetch_small(chosen.manifest_url, chosen.manifest_size);
             if (!receipt || receipt->size() != chosen.manifest_size) return "Could not download the show-pc launcher's release manifest.";
             std::string parse_error;
@@ -323,11 +336,14 @@ namespace launcher_move
             // Schema 1 has no expansion field: assume three times the ZIP until the ZIP itself says.
             if (error || !versioned_update_files::has_space(available, chosen.size, chosen.size * 3))
                 return "There is not enough disk space beside this launcher for the show-pc launcher.";
-            const auto work = where.top / work_folder;
-            recover(where);
             if (path_present(work) || !versions::plain_path(work, true) || !fs::create_directory(work, error) || error)
                 return "Could not create a folder beside this launcher for the show-pc launcher.";
-            auto clean = utils::finally([&] { remove_work(work); });
+            if (!versions::write_record(work / owner_name, encode_request(where.old_root)))
+            {
+                fs::remove(work, error);
+                return "Could not record ownership of the folder for the show-pc launcher.";
+            }
+            auto clean = utils::finally([&] { remove_work(where); });
 
             const auto zip = work / chosen.zip;
             std::string actual;

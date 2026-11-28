@@ -2,7 +2,8 @@
 
     python -B tools/update_e2e_bridge.py --work build/update-e2e/bridge-<new> \\
         --bootstrap <fixture bootstrap of this tree> --bridge <fixture launcher of this tree (0.3.0)> \\
-        --old <0.2.8 fixture launcher> --old-zip <published 0.2.8 portable ZIP> \\
+        --old <0.2.8 fixture launcher> --old-bootstrap <0.2.8 fixture bootstrap> \\
+        --old-zip <0.2.8 portable ZIP> \\
         --bridge-dist <folder with this tree's real 0.3.0 package> \\
         --show-pc-dist <folder with a real show-pc launcher package> \\
         --show-pc-exe <show-pc fixture launcher, unversioned> --show-pc-source <show-pc source tree of that build> \\
@@ -10,11 +11,12 @@
 
 The old tree is the published 0.2.8 package with its launcher replaced by a gated fixture build of the
 same tag; the bridge package is this tree's real 0.3.0 package with the same substitution; both are
-resealed. The show-pc package is the real one; for the import case its show-pc.exe is the show-pc
-fixture launcher (it runs unversioned as a test instance) with its browser and page added, so the
-bridge starts real show-pc code that imports the old tree. Every launcher runs as an isolated test
-instance (no shortcuts, no registry, nothing on screen) except the 0.2.8 launcher, which predates test
-instances: its steps wait while a real show23-pc launcher is open.
+resealed. The crash case uses the 0.2.8 fixture bootstrap. The browser cases use this tree's fixture
+bootstrap to namespace both test-instance mutexes. The show-pc package for the import case uses the
+show-pc fixture launcher as show-pc.exe and adds its browser and page. The bridge starts it as an
+unversioned test instance and runs the real import. Test instances run off screen, skip shortcuts
+and leave the registry alone. The 0.2.8 executables predate test instances, so their steps wait while
+a real show23-pc launcher is open.
 """
 import argparse
 import contextlib
@@ -329,7 +331,7 @@ def stand_in_install(root, packager):
 class Tree:
     """A portable show23-pc tree as a player has it, with a Show 23 install beside it."""
 
-    def __init__(self, ctx, case, initial):
+    def __init__(self, ctx, case, initial, *, old_bootstrap=False):
         self.ctx = ctx
         self.root = ctx.root / case
         self.top = self.root / "Old Launcher"
@@ -347,7 +349,7 @@ class Tree:
             write(self.top / name, data)
         for name, data in slot.items():
             write(self.versions / initial / name, data)
-        shutil.copyfile(ctx.bootstrap, self.bootstrap)
+        shutil.copyfile(ctx.old_bootstrap if old_bootstrap else ctx.bootstrap, self.bootstrap)
         self.settings = {
             "launcher-update-channel": "beta", "launcher-auto-shortcuts": "true",
             "launcher-shortcut-created": "true", "launcher-start-menu-shortcut-created": "true",
@@ -409,10 +411,10 @@ class Tree:
     def pointer(self):
         return (self.versions / "pointer.txt").read_text(encoding="ascii")
 
-    def old_tree(self, versions=True):
+    def old_tree(self):
         skip = VOLATILE + ("show23-pc/fixture-bundle", "show23-pc/fixture-install", "show23-pc/user/properties.json",
                            f"show-pc-test-{self.name}", "show-pc.exe", ".show-pc-move")
-        return tree_digest(self.top, skip + (() if versions else ("show23-pc/versions/",)))
+        return tree_digest(self.top, skip)
 
     def install_tree(self):
         return tree_digest(self.install, ("manifests/runtime.lock",))
@@ -427,11 +429,11 @@ class Tree:
         return [name for name in (f"show23-pc-test-{self.name}", f"show23-pc-app-test-{self.name}") if mutex_exists(name)]
 
 
-def shot(ctx, launcher, label):
-    path = ctx.root / f"stage6-{label}.png"
+def shot(launcher, label):
+    if SCREENSHOTS is None:
+        return None
+    path = SCREENSHOTS / f"stage6-{label}.png"
     launcher.screenshot(path)
-    if SCREENSHOTS:
-        shutil.copyfile(path, SCREENSHOTS / path.name)
     return str(path)
 
 
@@ -440,8 +442,21 @@ def move_state(launcher, *states, timeout=60):
 
 
 def card_shows(launcher, text):
-    return launcher.evaluate(f"window.MoveView.refresh().then(() => !document.getElementById('move-card').hidden && "
-                             f"document.getElementById('move-card').textContent.includes({json.dumps(text)}))")
+    return launcher.evaluate(f"!document.getElementById('move-card').hidden && "
+                             f"document.getElementById('move-card').textContent.includes({json.dumps(text)})")
+
+
+def move_button(launcher, name, *, click=False):
+    return launcher.evaluate(f"""(() => {{
+        const button = document.getElementById({json.dumps(name)});
+        if (button.closest('#move-card').hidden || button.hidden || button.disabled) return false;
+        {"button.click();" if click else ""}
+        return true;
+    }})()""")
+
+
+def click_move(launcher):
+    wait_for(lambda: move_button(launcher, "move-start", click=True), 20, "an enabled Move button")
 
 
 # ---- cases ----
@@ -532,9 +547,9 @@ def move_and_back(ctx):
             expect((status["version"], Path(status["folder"]), Path(status["source"])),
                    (ctx.show_pc_version, tree.new_data, tree.data))
             wait_for(lambda: card_shows(launcher, "Move to show-pc launcher"), 20, "the Home card")
-            assert launcher.evaluate("document.getElementById('move-start').disabled") is False
+            wait_for(lambda: move_button(launcher, "move-start"), 20, "an enabled Move button")
             assert not feed.downloads(MOVE_REPO), feed.requests
-            evidence["card"] = shot(ctx, launcher, "home-card")
+            evidence["card"] = shot(launcher, "home-card")
 
             # Busy: the fixture tile plays; the move is refused and nothing is downloaded.
             expect(launcher.command("setup-fixture", {"kind": "folder"}), {"busy": True})
@@ -544,16 +559,19 @@ def move_and_back(ctx):
             expect(launcher.command("start-move-to-show-pc"), {"started": False, "blocked": "playing"})
             busy = move_state(launcher, "available")
             expect(busy["busy"], "playing")
-            wait_for(lambda: launcher.evaluate("window.MoveView.refresh().then(() => "
-                                               "document.getElementById('move-start').disabled)"), 10, "a disabled button")
-            evidence["refusedWhilePlaying"] = shot(ctx, launcher, "home-card-playing")
+            wait_for(lambda: card_shows(launcher, "Stop Play before moving.") and
+                     not move_button(launcher, "move-start"), 10, "a disabled button with the Play refusal")
+            evidence["refusedWhilePlaying"] = shot(launcher, "home-card-playing")
             expect(launcher.command("stop-fixture-play"), True)
             launcher.wait_command("get-fixture-play", lambda state: state["phase"] == "idle", timeout=30)
             assert not feed.downloads(MOVE_REPO), feed.requests
             launcher.wait_command("get-move-to-show-pc", lambda status: status["busy"] == "", timeout=30)
 
             old_before, properties_before = tree.old_tree(), tree.saved()
-            launcher.evaluate("window.MoveView.refresh().then(() => document.getElementById('move-start').click())")
+            held = tree.mutexes()
+            expect(len(held), 2)
+            evidence["mutexesHeldBeforeClick"] = held
+            click_move(launcher)
             # The page goes away with the launcher: watch show-pc.exe start and the two names go.
             started_at = released_at = None
             states = []
@@ -581,14 +599,14 @@ def move_and_back(ctx):
             assert launcher.process.returncode in (0, 0x80000003), evidence
         evidence["states"] = states
         evidence["mutexesReleasedAfterStart"] = round(released_at - started_at, 2)
-        assert released_at - started_at < 30, evidence
+        assert released_at - started_at < 60, evidence
         expect(feed.downloads(MOVE_REPO), [f"/{MOVE_REPO}/releases/download/v{ctx.show_pc_version}/{name}"
                                            for name in ("launcher.json", "SHA256SUMS.txt", fixture_zip.name)])
 
         # Beside: exactly show-pc.exe and the data folder (named for this test instance).
         with ZipFile(fixture_zip) as package:
             stem = f"show-pc-{ctx.show_pc_version}-win64-native-portable/"
-            wanted = {name[len(stem):]: info.file_size for info in package.infolist()
+            wanted = {name[len(stem):]: digest(package.read(info)) for info in package.infolist()
                       for name in [info.filename] if not name.endswith("/") and
                       (name == stem + "show-pc.exe" or name.startswith(stem + "show-pc/"))}
         request = (tree.new_data / "user/migrate-from.txt").read_bytes()
@@ -597,9 +615,9 @@ def move_and_back(ctx):
         expect(sorted(path.name for path in tree.top.iterdir()),
                sorted(["README.txt", "SHA256SUMS.txt", "manual", "show-pc.exe", "show23-pc", "show23-pc.exe",
                        tree.new_data.name]))
-        for name, size in wanted.items():
+        for name, sha256 in wanted.items():
             target = tree.new_exe if name == "show-pc.exe" else tree.new_data / name[len("show-pc/"):]
-            assert target.is_file() and target.stat().st_size == size, name
+            assert target.is_file() and file_digest(target) == sha256, name
 
         # show-pc imports once the old launcher is gone.
         done_file = tree.new_data / "user/migrated.txt"
@@ -609,8 +627,11 @@ def move_and_back(ctx):
         assert f"\ninstall {tree.install}\n" in done, done
         evidence["migrated"] = done
         imported = json.loads((tree.new_data / "user/properties.json").read_bytes())
-        for key in ("show23-install", "show23-player-name", "show23-resolution", "launcher-language"):
-            expect(imported.get(key), tree.settings[key])
+        copied = {key: value for key, value in properties_before.items()
+                  if key.startswith("show23-") or key in ("launcher-language", "launcher-offline-mode")}
+        expect({key: imported.get(key) for key in copied}, copied)
+        expect(imported.get("launcher-update-channel"), "beta")
+        assert "\nchannel beta\n" in done, done
         expect(tree.old_tree(), old_before)
         expect(tree.saved(), properties_before)
         expect(tree.install_tree(), install_before)
@@ -640,7 +661,7 @@ def move_and_back(ctx):
                          20, "show-pc's import card")
             time.sleep(1)
             evidence["showPcCard"] = show_pc.evaluate("document.getElementById('migration-card').textContent")
-            evidence["showPc"] = shot(ctx, show_pc, "show-pc-imported")
+            evidence["showPc"] = shot(show_pc, "show-pc-imported")
             for pid in processes_of(tree.new_exe):
                 windows = features.visible_windows(pid)
                 assert not windows, windows
@@ -682,16 +703,18 @@ def move_and_back(ctx):
             wait_for(lambda: card_shows(launcher, "Moved to the show-pc launcher"), 20, "the moved card")
             wait_for(lambda: launcher.evaluate("document.getElementById('game-state').textContent === 'Ready' && "
                                                "!document.getElementById('play').disabled"), 60, "a settled Home")
-            evidence["moved"] = shot(ctx, launcher, "home-moved")
+            evidence["moved"] = shot(launcher, "home-moved")
             windows = features.visible_windows(launcher.process.pid)
             assert not windows, windows
         after = tree.saved()
-        changed = {key for key in set(after) | set(tree.settings) if after.get(key) != tree.settings.get(key)}
-        expect(changed, {"launcher-auto-shortcuts"})
-        expect(after["launcher-auto-shortcuts"], "false")
+        expect(after, dict(properties_before, **{"launcher-auto-shortcuts": "false"}))
+        expect(tree.old_tree(), old_before)
         expect(tree.install_tree(), install_before)
         assert f"current {BRIDGE}\nprevious {OLD}\n" in tree.pointer()
         assert not list(tree.root.rglob("*.lnk"))
+        evidence["importedSettings"] = sorted(copied)
+        evidence["oldPropertyChanges"] = {"launcher-auto-shortcuts": "false"}
+        evidence["installTreeSha256"] = digest(json_bytes(install_before))
         evidence["feedRequests"] = feed.requests
         return evidence
     finally:
@@ -703,7 +726,7 @@ def move_and_back(ctx):
 def crash_before_confirm(ctx):
     """B2: a bridge that crashes before confirming its start: the 0.2.8 bootstrap logic gives it its two
     trial starts and goes back to 0.2.8 on its own; nothing beside the tree is created."""
-    tree = Tree(ctx, "B2", OLD)
+    tree = Tree(ctx, "B2", OLD, old_bootstrap=True)
     feed = Feed()
     try:
         feed.publish(REPO, BRIDGE, release_assets(BRIDGE, "show23-pc", gated_zip(ctx.bridge_zip, BRIDGE, ctx.bridge)))
@@ -749,14 +772,34 @@ def refusals(ctx):
 
         feed.publish(MOVE_REPO, version, good, url_repo="ChronoRixun/show-pc-launcher-mirror")
         with tree.page(feed.port) as launcher:
-            old_before = tree.old_tree(versions=False)
-            status = move_state(launcher, "check-failed", "unavailable")
+            status = move_state(launcher, "check-failed")
+            old_before = tree.old_tree()
+            properties_before = tree.saved()
             assert "missing its ZIP" in status["error"], status
             assert launcher.evaluate("document.getElementById('move-card').hidden") is True
             expect(launcher.command("start-move-to-show-pc"), {"started": False, "blocked": "unavailable"})
         assert not feed.downloads(MOVE_REPO) and not feed.downloads("ChronoRixun/show-pc-launcher-mirror"), feed.requests
         assert nothing_beside()
         evidence["prefix"] = status
+
+        # A sibling folder that this launcher did not create must survive both startup and a move.
+        feed.publish(MOVE_REPO, version, good)
+        work = tree.top / ".show-pc-move"
+        sentinel = work / "keep.txt"
+        write(sentinel, b"Keep this unrelated file.\n")
+        work_before = tree_digest(work)
+        with tree.page(feed.port) as launcher:
+            move_state(launcher, "available")
+            assert sentinel.is_file(), "Startup removed an unrelated .show-pc-move folder"
+            click_move(launcher)
+            failed = move_state(launcher, "failed")
+            assert ".show-pc-move already exists" in failed["error"], failed
+            assert not feed.downloads(MOVE_REPO), feed.requests
+        expect(tree_digest(work), work_before)
+        assert not tree.new_exe.exists() and not tree.new_data.exists()
+        evidence["unownedWorkFolder"] = failed["error"]
+        sentinel.unlink()
+        work.rmdir()
 
         bad_sums = dict(good, **{"SHA256SUMS.txt": f"{'0' * 64}  {ctx.show_pc_zip.name}\n".encode()})
         feed.publish(MOVE_REPO, version, bad_sums)
@@ -768,12 +811,12 @@ def refusals(ctx):
             feed.publish(MOVE_REPO, version, assets)
             with tree.page(feed.port) as launcher:
                 move_state(launcher, "available")
-                expect(launcher.command("start-move-to-show-pc"), {"started": True, "blocked": ""})
+                click_move(launcher)
                 failed = move_state(launcher, "failed", timeout=180)
                 assert text in failed["error"], failed
                 wait_for(lambda: card_shows(launcher, "Nothing beside this launcher was changed"), 20, "the failure")
                 if label == "zip":
-                    evidence["failedShot"] = shot(ctx, launcher, "home-card-failed")
+                    evidence["failedShot"] = shot(launcher, "home-card-failed")
             assert nothing_beside(), label
             evidence[label] = failed["error"]
 
@@ -791,7 +834,7 @@ def refusals(ctx):
                 status = move_state(launcher, "present" if placed else "available")
                 if placed:
                     wait_for(lambda: card_shows(launcher, "already beside this one"), 20, "the present card")
-                    evidence["presentShot"] = shot(ctx, launcher, "home-card-present")
+                    evidence["presentShot"] = shot(launcher, "home-card-present")
             assert not (tree.top / ".show-pc-move").exists(), cut
             expect(tree.new_exe.is_file(), placed)
             evidence[cut] = status["state"]
@@ -801,6 +844,7 @@ def refusals(ctx):
         # An existing show-pc beside is never replaced; one half of it is only explained.
         downloads = len(feed.downloads(MOVE_REPO))
         exe = tree.new_exe.read_bytes()
+        data_before = tree_digest(tree.new_data)
         tree.new_exe.rename(tree.root / "show-pc.exe.aside")
         with tree.page(feed.port) as launcher:
             partial = move_state(launcher, "partial")
@@ -812,10 +856,12 @@ def refusals(ctx):
             present = move_state(launcher, "present")
             expect(launcher.command("check-move-to-show-pc")["state"], "present")
             expect(launcher.command("start-move-to-show-pc"), {"started": False, "blocked": "exists"})
+            wait_for(lambda: move_button(launcher, "move-open"), 20, "an enabled Open button")
         expect(len(feed.downloads(MOVE_REPO)), downloads)
         expect(tree.new_exe.read_bytes(), exe)
-        expect(tree.old_tree(versions=False), old_before)
-        expect(tree.saved(), tree.settings)
+        expect(tree_digest(tree.new_data), data_before)
+        expect(tree.old_tree(), old_before)
+        expect(tree.saved(), properties_before)
         evidence.update(partial=partial["state"], present=present["state"], feedRequests=feed.requests)
         return evidence
     finally:
@@ -869,18 +915,20 @@ def main():
     global SCREENSHOTS
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     path = lambda value: Path(value).resolve()
-    for name in ("work", "bootstrap", "bridge", "old", "old-zip", "bridge-dist", "show-pc-dist", "show-pc-exe",
+    for name in ("work", "bootstrap", "bridge", "old", "old-bootstrap", "old-zip", "bridge-dist", "show-pc-dist", "show-pc-exe",
                  "show-pc-source", "packager-028"):
         parser.add_argument("--" + name, type=path, required=True)
     parser.add_argument("--screenshots", type=path)
     parser.add_argument("--cases")
     args = parser.parse_args()
     SCREENSHOTS = args.screenshots
+    if SCREENSHOTS:
+        SCREENSHOTS.mkdir(parents=True, exist_ok=True)
     ctx = Matrix(args)
     ctx.record("B0", "The bridge package keeps 0.2.8's names, layout and runtime.", lambda: bridge_package(ctx))
     ctx.record("B1", "0.2.8 -> bridge, move to show-pc, import, and back to show23-pc.exe.", lambda: move_and_back(ctx))
     ctx.record("B2", "A bridge crash before confirming goes back to 0.2.8.", lambda: crash_before_confirm(ctx))
-    ctx.record("B3", "Refusals: download prefix, SHA256SUMS, ZIP SHA-256, interruptions, existing show-pc.",
+    ctx.record("B3", "Refusals: download prefix, staging collision, SHA256SUMS, ZIP SHA-256, interruptions, existing show-pc.",
                lambda: refusals(ctx))
     failures = sum(row["result"] != "pass" for row in ctx.results)
     print(f"{len(ctx.results)} cases, {failures} failed")

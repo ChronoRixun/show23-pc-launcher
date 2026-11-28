@@ -13,6 +13,7 @@ import socket
 import struct
 import subprocess
 import sys
+import time
 import traceback
 import uuid
 
@@ -197,7 +198,14 @@ def run(out):
     try:
         with session(name, port, exe, env) as launcher:
             def isolation():
-                assert launcher.evaluate("document.getElementById('fixture')?.textContent") == "Fixture"
+                # CDP can attach before OnLoadEnd adds the fixture tile.
+                deadline = time.monotonic() + 5
+                while True:
+                    label = launcher.evaluate("document.getElementById('fixture')?.textContent")
+                    if label is not None or time.monotonic() >= deadline:
+                        break
+                    time.sleep(0.1)
+                expect(label, "Fixture")
                 span = launcher.evaluate("({width: innerWidth, height: innerHeight})")
                 shot = work / "page.png"
                 launcher.screenshot(shot)

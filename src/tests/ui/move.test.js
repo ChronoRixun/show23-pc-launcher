@@ -123,6 +123,47 @@ test('move: Play, card import, setup, Verify Files and runtime work refuse it, w
     assert.equal(view.id('move-progress-row').hidden, true);
 });
 
+test('move: the card re-enables itself after a runtime check finishes', async () => {
+    let status = { ...available, busy: 'runtime' };
+    const view = open({ 'get-move-to-show-pc': () => status });
+    await view.clock.advance(0);
+    assert.equal(view.id('move-start').disabled, true);
+    status = { ...available };
+    await view.clock.advance(1500);
+    assert.equal(view.id('move-start').disabled, false);
+    assert.equal(view.id('move-status').hidden, true);
+    assert.equal(view.sent('start-move-to-show-pc'), 0);
+});
+
+test('move: when work starts during the download, Open is available after the work finishes', async () => {
+    let status = { ...available };
+    const view = open({
+        'get-move-to-show-pc': () => status,
+        'start-move-to-show-pc': () => {
+            status = { ...available, state: 'downloading' };
+            return { started: true };
+        },
+        'finish-move-to-show-pc': () => status.busy
+            ? { started: false, blocked: status.busy }
+            : { started: true }
+    });
+    await view.clock.advance(0);
+    view.id('move-start').click();
+    await view.clock.advance(0);
+    status = { ...available, state: 'ready', busy: 'playing' };
+    await view.clock.advance(500);
+    assert.equal(view.id('move-open').hidden, false);
+    assert.equal(view.id('move-open').disabled, true);
+    status = { ...status, busy: '' };
+    await view.clock.advance(1500);
+    assert.equal(view.id('move-open').disabled, false);
+    assert.equal(view.sent('finish-move-to-show-pc'), 1);
+    view.id('move-open').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('finish-move-to-show-pc'), 2);
+    assert.equal(view.id('move-open').hidden, true);
+});
+
 test('move: an existing show-pc launcher is offered to open instead; a partial one only explains', async () => {
     let status = { ...available, state: 'present' };
     const view = open({
