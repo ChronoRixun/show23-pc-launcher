@@ -18,7 +18,7 @@ In Diamond Dynasty you start with a 26-player squad of Common cards from the gam
 To set up or play from a Windows command prompt, follow manual/README.txt.
 
 Import special cards (optional)
-Import special cards on the Home page makes your PC download the card list, and only the pictures your game files lack, from the publisher's public website (about 35 MB, about 5 minutes). It adds about 1,775 special cards with their designed art, mostly from your own 1.21 update files, and 40 event packs (Chase Packs, Diamond Duos). Stop the game and turn off Offline mode first. It runs only when you press the button; please be aware of that website's terms. Without it you have the Live roster cards with player photos.
+Import special cards on the Home page makes your PC download the card list, and only the pictures your game files lack, from the publisher's public website (a few minutes with the 1.21 update; without it the first import can take about an hour). It adds about 1,775 special cards with their designed art, mostly from your own 1.21 update files, and 40 event packs (Chase Packs, Diamond Duos). Stop the game and turn off Offline mode first. It runs only when you press the button; please be aware of that website's terms. Without it you have the Live roster cards with player photos.
 
 Your files (inside the install folder)
 Saves and settings: data/profiles/default/engine
@@ -34,9 +34,7 @@ Startup and version-selection log: show23-pc/versions/bootstrap.log
 Known limits
 - Small stutters, and games do not hold a steady 60 frames a second.
 - A full CPU game has not yet been played start to finish in this release.
-- The Captain card feature is unverified.
 - About 211 special cards are left out because they could not be matched to a roster player.
-- Choice packs are not supported.
 - If you already use a native install from 0.2.0 onward, update the launcher in place. After restarting, choose Update engine and server on Home or in Settings. Your install and progress stay in place.
 - Trophy tracking is off.
 
