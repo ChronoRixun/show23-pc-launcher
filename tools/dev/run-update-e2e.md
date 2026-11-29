@@ -80,10 +80,10 @@ For a standalone plan, run `show23-pc.exe -dry-run-play show23 <install>` agains
 
 ## The bridge release and the move to the show-pc launcher
 
-`tools/update_e2e_bridge.py` checks 0.3.0 end to end on a loopback feed that serves both this launcher's repository and the show-pc launcher's. It needs:
+`tools/update_e2e_bridge.py` checks the bridge release (0.3.0 and its Beta builds, the version in `tools/release-version.txt`) end to end on a loopback feed that serves both this launcher's repository and the show-pc launcher's. It needs:
 
-- this tree's real 0.3.0 package (`package-versioned.py --runtime-from <published 0.2.8 ZIP>`, from a normal Release build);
-- a `--update-fixture` Release build of this tree at 0.3.0 (its bootstrap and launcher);
+- this tree's real bridge package (`package-versioned.py --runtime-from <published 0.2.8 ZIP>`, from a normal Release build);
+- a `--update-fixture` Release build of this tree at the same version (its bootstrap and launcher);
 - the gated 0.2.8 fixture launcher and bootstrap built from `c24e558`, and the 0.2.8 portable ZIP;
 - a real show-pc launcher package folder (ZIP, `launcher.json`, `SHA256SUMS.txt`), and a show-pc fixture launcher built from its source tree (its browser runtime and page are read from that tree);
 - the 0.2.8 packager (`git show c24e558:tools/package-versioned.py`) for the stand-in Show 23 install.
@@ -93,8 +93,8 @@ python -B tools/update_e2e_bridge.py --work build/update-e2e/bridge-$([guid]::Ne
     --bootstrap build/bin/x64/Release/show23-pc-bootstrap.exe --bridge build/bin/x64/Release/show23-pc.exe `
     --old <0.2.8 fixture launcher> --old-bootstrap <0.2.8 fixture bootstrap> `
     --old-zip <show23-pc-0.2.8-win64-native-portable.zip> `
-    --bridge-dist <folder with the real 0.3.0 package> --show-pc-dist <show-pc package folder> `
+    --bridge-dist <folder with the real bridge package> --show-pc-dist <show-pc package folder> `
     --show-pc-exe <show-pc fixture show-pc.exe> --show-pc-source <its source tree> --packager-028 <0.2.8 package-versioned.py>
 ```
 
-Cases include B0 (package layout and carried-over runtime), B1 (0.2.8 updates to 0.3.0, the move, the show-pc import, going back and Play), B2 (a 0.3.0 crash before confirming returns to 0.2.8) and B3 (refusals, an unrelated staging folder and interrupted moves). The 0.2.8 launcher predates test instances, so its steps wait while a real show23-pc launcher is open. Add `--screenshots <folder>` to capture the off-screen pages.
+Cases include B0 (package layout and carried-over runtime), B1 (0.2.8 updates to the bridge, the move, the show-pc import, going back and Play), B2 (a bridge crash before confirming returns to 0.2.8) and B3 (refusals, an unrelated staging folder and interrupted moves). The 0.2.8 launcher predates test instances, so its steps wait while a real show23-pc launcher is open. Add `--screenshots <folder>` to capture the off-screen pages.

@@ -136,7 +136,8 @@ def runtime_files(play_python=None):
         contents = payload[part]
         files.update({f"runtime/{RUNTIME}/{directory}/{name}": data for name, data in contents.items()})
         manifest = {
-            "schema": 1, "part": part, "version": RUNTIME, "channel": "stable", "min_launcher": LAUNCHER,
+            "schema": 1, "part": part, "version": RUNTIME, "channel": "beta" if "-" in RUNTIME else "stable",
+            "min_launcher": LAUNCHER,
             "files": [{"path": name, "size": len(data), "sha256": digest(data)}
                       for name, data in sorted(contents.items())],
             "compatibility": {other: "*" for other in ("launcher", *PARTS) if other != part},

@@ -1,16 +1,16 @@
-"""The bridge release (0.3.0) and the move to the show-pc launcher, end to end on a loopback feed.
+"""The bridge release (0.3.0 and its Beta builds) and the move to the show-pc launcher, end to end on a loopback feed.
 
     python -B tools/update_e2e_bridge.py --work build/update-e2e/bridge-<new> \\
-        --bootstrap <fixture bootstrap of this tree> --bridge <fixture launcher of this tree (0.3.0)> \\
+        --bootstrap <fixture bootstrap of this tree> --bridge <fixture launcher of this tree (the bridge)> \\
         --old <0.2.8 fixture launcher> --old-bootstrap <0.2.8 fixture bootstrap> \\
         --old-zip <0.2.8 portable ZIP> \\
-        --bridge-dist <folder with this tree's real 0.3.0 package> \\
+        --bridge-dist <folder with this tree's real bridge package> \\
         --show-pc-dist <folder with a real show-pc launcher package> \\
         --show-pc-exe <show-pc fixture launcher, unversioned> --show-pc-source <show-pc source tree of that build> \\
         --packager-028 <tools/package-versioned.py of 0.2.8> [--screenshots <folder>] [--cases B1,B2,...]
 
 The old tree is the published 0.2.8 package with its launcher replaced by a gated fixture build of the
-same tag; the bridge package is this tree's real 0.3.0 package with the same substitution; both are
+same tag; the bridge package is this tree's real bridge package with the same substitution; both are
 resealed. The crash case uses the 0.2.8 fixture bootstrap. The browser cases use this tree's fixture
 bootstrap to namespace both test-instance mutexes. The show-pc package for the import case uses the
 show-pc fixture launcher as show-pc.exe and adds its browser and page. The bridge starts it as an
@@ -47,6 +47,7 @@ import launcher_cdp  # noqa: E402
 
 OLD = "0.2.8"
 BRIDGE = (SOURCE / "tools/release-version.txt").read_text(encoding="ascii").strip()
+BRIDGE_CHANNEL = "beta" if "-" in BRIDGE else "stable"
 REPO = "ChronoRixun/show23-pc-launcher"
 MOVE_REPO = "ChronoRixun/show-pc-launcher"
 SLOT_EXE = "show23-pc-launcher.exe"
@@ -463,7 +464,7 @@ def click_move(launcher):
 # ---- cases ----
 
 def bridge_package(ctx):
-    """B0: the real 0.3.0 package has 0.2.8's names, layout and runtime; the receipt admits 0.2.x updaters."""
+    """B0: the real bridge package has 0.2.8's names, layout and runtime; the receipt admits 0.2.x updaters."""
     def listing(archive, version):
         with ZipFile(archive) as package:
             names = [name.replace(f"-{version}-", "-<v>-").replace(f"versions/{version}/", "versions/<v>/")
@@ -483,7 +484,7 @@ def bridge_package(ctx):
     expect(added, [ui])
     expect(removed, [])
     expect(new_runtime, old_runtime)
-    assert len(new_runtime) > 300 and inventory.startswith(f"show23-pc version 1\nversion {BRIDGE}\nchannel stable\n")
+    assert len(new_runtime) > 300 and inventory.startswith(f"show23-pc version 1\nversion {BRIDGE}\nchannel {BRIDGE_CHANNEL}\n")
     receipt = json.loads((ctx.bridge_dist / "launcher.json").read_bytes())
     sums = (ctx.bridge_dist / "SHA256SUMS.txt").read_text(encoding="ascii")
     zip_name = f"show23-pc-{BRIDGE}-win64-native-portable.zip"
@@ -632,7 +633,11 @@ def move_and_back(ctx):
         imported = json.loads((tree.new_data / "user/properties.json").read_bytes())
         copied = {key: value for key, value in properties_before.items()
                   if key.startswith("show23-") or key in ("launcher-language", "launcher-offline-mode")}
-        expect({key: imported.get(key) for key in copied}, copied)
+        # The show-pc launcher (1.0.0 on) repairs a saved player name with spaces once it reads its settings:
+        # each space becomes '_' (the game cannot show a space). The old launcher keeps its own spelling.
+        repaired = dict(copied, **{"show23-player-name": copied["show23-player-name"].replace(" ", "_")})
+        expect({key: imported.get(key) for key in copied}, repaired)
+        evidence["repairedPlayerName"] = repaired["show23-player-name"]
         expect(imported.get("launcher-update-channel"), "beta")
         assert "\nchannel beta\n" in done, done
         expect(tree.old_tree(), old_before)

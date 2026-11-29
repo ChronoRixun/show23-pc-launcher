@@ -54,7 +54,8 @@ def stage_bundle(data):
     }
     for part, (directory, files) in layouts.items():
         manifest = {
-            "schema": 1, "part": part, "version": version, "channel": "stable", "min_launcher": "0.2.0",
+            "schema": 1, "part": part, "version": version, "channel": "beta" if "-" in version else "stable",
+            "min_launcher": "0.2.0",
             "files": [{"path": name, "size": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
                       for name, payload in sorted(files.items())],
             "compatibility": {other: "*" for other in ("launcher", *layouts) if other != part},

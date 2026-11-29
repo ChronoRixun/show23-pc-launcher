@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0
+## 0.3.0-beta.1
 
 - Home offers a move to the show-pc launcher, the new launcher that will host this game and, later, other games. Nothing changes until you press Move to show-pc launcher.
 - The move downloads the show-pc launcher, checks it the way launcher updates are checked and places it beside this launcher as show-pc.exe and a show-pc folder. Then it opens the show-pc launcher and closes this one, and the show-pc launcher brings over your settings.
