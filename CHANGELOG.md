@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0-beta.2
+
+- The card import note on Home gives an honest time in English, French, Spanish and Russian: a few minutes to about an hour on a first import, instead of about 5 minutes.
+- The player readme in the download gives the same import time and no longer lists choice packs and the Captain card feature as limits; both work.
+- The game engine and local server are the same as in 0.2.8.
+
 ## 0.3.0-beta.1
 
 - Home offers a move to the show-pc launcher, the new launcher that will host this game and, later, other games. Nothing changes until you press Move to show-pc launcher.
