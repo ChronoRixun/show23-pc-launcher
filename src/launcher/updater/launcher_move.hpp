@@ -17,12 +17,12 @@
 //   2. the newest show-pc launcher release of this launcher's update channel, from brand::move_repository
 //      only (release_source::allowed_move_download_url);
 //   3. downloaded and checked like this launcher's own updates: launcher.json, SHA256SUMS.txt, SHA-256;
-//   4. extracted beside this launcher as <top>\show-pc.exe and <top>\show-pc\ (never over existing ones);
+//   4. extracted beside this launcher as <top>\show-pc.exe and <top>\show-pc\, with a verified receipt;
 //   5. <top>\show-pc\user\migrate-from.txt names this launcher's data folder;
-//   6. show-pc.exe is started and this launcher closes, so both of its named mutexes are gone long
+//   6. show-pc.exe and its slot are verified before launch and this launcher closes, so its mutexes are gone long
 //      before the show-pc import stops waiting for them (60 s);
 //   7. once show-pc\user\migrated.txt says that import finished, the next start of this launcher turns
-//      its own automatic shortcuts off. Nothing else in this launcher's tree changes.
+//      its own automatic shortcuts off.
 // A test instance names the folder show-pc-test-<name>, the way show-pc names a test instance's data.
 namespace launcher_move
 {
@@ -71,9 +71,6 @@ namespace launcher_move
     // package's README, manual scripts and checksum list stay in the ZIP. Every entry must be inside
     // <stem>/, safe and unique, and the tree must hold its portable marker, version inventory and launcher.
     extraction_plan plan_extraction(const std::vector<zip_item>& items, std::string_view version, std::string_view data_name);
-
-    // The version inventory names show-pc and this version.
-    bool inventory_header(std::string_view text, std::string_view version);
 
     std::string encode_request(const fs::path& old_root);
     // A finished show-pc import recorded in migrated.txt whose source is `old_root`.

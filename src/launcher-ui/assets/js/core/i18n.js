@@ -212,6 +212,7 @@
                 "starting": "Opening the show-pc launcher. This window closes.",
                 "present": "A show-pc launcher is already beside this one: {{exe}}. Open it to bring over this launcher’s settings.",
                 "partial": "A show-pc.exe or a show-pc folder is already in {{top}}, but not both. Move it away, then open this launcher again.",
+                "unverified": "This launcher could not verify the show-pc copy. Move any existing show-pc.exe and show-pc folder out of {{top}} to download a fresh copy here.",
                 "moved": "The show-pc launcher at {{exe}} brought over this launcher’s settings and uses the same install. This launcher no longer recreates its shortcuts.",
                 "failed": "The move did not finish. Nothing beside this launcher was changed. {{detail}}",
                 "blocked": {
@@ -817,6 +818,7 @@
                 "starting": "Ouverture du lanceur show-pc. Cette fenêtre se ferme.",
                 "present": "Un lanceur show-pc se trouve déjà à côté de celui-ci : {{exe}}. Ouvrez-le pour reprendre les réglages de ce lanceur.",
                 "partial": "Un show-pc.exe ou un dossier show-pc se trouve déjà dans {{top}}, mais pas les deux. Déplacez-le, puis rouvrez ce lanceur.",
+                "unverified": "Ce lanceur n’a pas pu vérifier la copie de show-pc. Déplacez le fichier show-pc.exe et le dossier show-pc présents hors de {{top}} pour télécharger une nouvelle copie ici.",
                 "moved": "Le lanceur show-pc ({{exe}}) a repris les réglages de ce lanceur et utilise la même installation. Ce lanceur ne recrée plus ses raccourcis.",
                 "failed": "Le passage n’a pas abouti. Rien n’a été modifié à côté de ce lanceur. {{detail}}",
                 "blocked": {
@@ -1384,6 +1386,7 @@
                 "starting": "Abriendo el lanzador show-pc. Esta ventana se cierra.",
                 "present": "Ya hay un lanzador show-pc junto a este: {{exe}}. Ábrelo para recuperar los ajustes de este lanzador.",
                 "partial": "Ya hay un show-pc.exe o una carpeta show-pc en {{top}}, pero no ambos. Muévelo a otro sitio y vuelve a abrir este lanzador.",
+                "unverified": "Este lanzador no pudo verificar la copia de show-pc. Mueve cualquier archivo show-pc.exe y carpeta show-pc fuera de {{top}} para descargar aquí una copia nueva.",
                 "moved": "El lanzador show-pc ({{exe}}) recuperó los ajustes de este lanzador y usa la misma instalación. Este lanzador ya no vuelve a crear sus accesos directos.",
                 "failed": "El paso no terminó. No se cambió nada junto a este lanzador. {{detail}}",
                 "blocked": {
@@ -2130,6 +2133,7 @@
                 "starting": "Открывается лаунчер show-pc. Это окно закроется.",
                 "present": "Рядом с этим лаунчером уже есть лаунчер show-pc: {{exe}}. Откройте его, чтобы перенести настройки этого лаунчера.",
                 "partial": "В {{top}} уже есть show-pc.exe или папка show-pc, но не оба сразу. Переместите их в другое место и снова откройте этот лаунчер.",
+                "unverified": "Этот лаунчер не смог проверить копию show-pc. Переместите имеющиеся show-pc.exe и папку show-pc из {{top}}, чтобы скачать сюда новую копию.",
                 "moved": "Лаунчер show-pc ({{exe}}) перенёс настройки этого лаунчера и использует ту же установку. Этот лаунчер больше не создаёт свои ярлыки заново.",
                 "failed": "Переход не завершён. Рядом с этим лаунчером ничего не изменилось. {{detail}}",
                 "blocked": {

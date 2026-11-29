@@ -164,13 +164,6 @@ namespace launcher_move
         return plan;
     }
 
-    bool inventory_header(const std::string_view text, const std::string_view version)
-    {
-        const auto rows = lines(text.substr(0, (std::min)(text.size(), std::size_t{4096})));
-        return rows.size() >= 3 && rows[0] == std::string(brand::move_record_prefix) + " version 1" &&
-            rows[1] == "version " + std::string(version);
-    }
-
     std::string encode_request(const fs::path& old_root)
     {
         return utils::string::path_to_utf8(old_root.lexically_normal()) + "\r\n";

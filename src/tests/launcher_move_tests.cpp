@@ -1,8 +1,11 @@
 #include "std_include.hpp"
 #include "test.hpp"
 #include "updater/launcher_move.hpp"
+#include "updater/launcher_move_trust.hpp"
 #include <brand.hpp>
+#include <utils/finally.hpp>
 
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -145,14 +148,82 @@ TEST(move_extracts_only_the_launcher_beside)
     }
 }
 
-TEST(move_checks_the_version_inventory_header)
+TEST(move_requires_a_download_receipt_and_checks_the_sealed_inventory)
 {
-    using launcher_move::inventory_header;
-    CHECK(inventory_header("show-pc version 1\nversion 1.0.0-beta.1\nchannel beta\nbootstrap 1\n", version));
-    CHECK(inventory_header("show-pc version 1\r\nversion 1.0.0-beta.1\r\nchannel beta\r\n", version));
-    CHECK(!inventory_header("show23-pc version 1\nversion 1.0.0-beta.1\nchannel beta\n", version));
-    CHECK(!inventory_header("show-pc version 1\nversion 1.0.0\nchannel stable\n", version));
-    CHECK(!inventory_header("", version));
+    namespace fs = std::filesystem;
+    namespace trust = launcher_move::trust;
+    const auto root = fs::temp_directory_path() / (L"show23-move-" +
+        std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+    if (!fs::create_directory(root)) throw std::runtime_error("Could not create the move fixture folder");
+    const auto cleanup = utils::finally([&] { std::error_code error; fs::remove_all(root, error); });
+    const launcher_move::places where{root, root / "show-pc", root / "show-pc.exe", root / "show23-pc", "show-pc"};
+    const auto slot = where.data / "versions" / version;
+    const auto exe = slot / brand::move_slot_executable;
+    const auto dll = slot / "cef" / "fixture.dll";
+    const auto receipt_file = where.old_root / "user" / trust::receipt_file;
+    fs::create_directories(receipt_file.parent_path());
+    fs::create_directories(dll.parent_path());
+    const auto write = [](const fs::path& path, std::string_view bytes)
+    {
+        std::ofstream file(path, std::ios::binary);
+        if (!file.write(bytes.data(), static_cast<std::streamsize>(bytes.size())))
+            throw std::runtime_error("Could not write the move fixture");
+    };
+    write(where.exe, "entry");
+    write(where.data / brand::portable_marker, "");
+    write(exe, "slot");
+    write(dll, "library");
+
+    const std::string header = "show-pc version 1\nversion " + std::string(version) + "\nchannel beta\nbootstrap 1\n";
+    const auto seal = [](std::string body) { return body + "end " + versions::sha256(body) + "\n"; };
+    const auto body = header + "file " + versions::sha256("slot") + " 4 show-pc-launcher.exe\n" +
+        "file " + versions::sha256("library") + " 7 cef/fixture.dll\n";
+    const auto inventory = seal(body);
+    CHECK(trust::parse_inventory(inventory, version));
+    CHECK(!trust::parse_inventory(inventory, "1.0.0"));
+    CHECK(!trust::parse_inventory(header, version));
+    CHECK(!trust::parse_inventory(seal("show23-pc" + body.substr(7)), version));
+    CHECK(!trust::parse_inventory(seal(header + "file " + versions::sha256("slot") + " 4 other.exe\n"), version));
+    write(slot / "version.txt", inventory);
+
+    const trust::receipt verified{version, versions::sha256("entry"), versions::sha256(inventory), 5};
+    CHECK(!trust::load(where));
+    CHECK(trust::save(where, verified));
+    CHECK(trust::load(where) == verified);
+    auto other = where;
+    other.exe = where.exe.parent_path() / "other.exe";
+    CHECK(!trust::load(other));
+    {
+        const auto pins = trust::verify(where.exe, where.data, verified);
+        CHECK(pins);
+        const show23::input_paths::handle writable(CreateFileW(where.exe.c_str(), GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr));
+        CHECK(!writable);
+    }
+
+    write(where.exe, "alter");
+    CHECK(!trust::verify(where.exe, where.data, verified));
+    write(where.exe, "entry");
+    write(dll, "changed");
+    CHECK(!trust::verify(where.exe, where.data, verified));
+    write(slot / "version.txt", seal(header + "file " + versions::sha256("slot") + " 4 show-pc-launcher.exe\n" +
+        "file " + versions::sha256("changed") + " 7 cef/fixture.dll\n"));
+    CHECK(!trust::verify(where.exe, where.data, verified));
+    write(dll, "library");
+    write(slot / "version.txt", inventory);
+    write(slot / "extra.dll", "stand-in");
+    CHECK(!trust::verify(where.exe, where.data, verified));
+    fs::remove(slot / "extra.dll");
+    fs::create_directory(slot.parent_path() / "1.0.0");
+    CHECK(!trust::verify(where.exe, where.data, verified));
+    fs::remove(slot.parent_path() / "1.0.0");
+    CHECK(trust::verify(where.exe, where.data, verified));
+
+    CHECK(trust::clear_entry_directory(where.exe));
+    write(root / "extra.dll", "stand-in");
+    CHECK(!trust::clear_entry_directory(where.exe));
+    write(receipt_file, body);
+    CHECK(!trust::load(where));
 }
 
 TEST(move_request_and_import_record)

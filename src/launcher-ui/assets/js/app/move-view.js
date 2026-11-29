@@ -20,7 +20,7 @@
 
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     const working = new Set(['checking', 'downloading', 'extracting']);
-    const shown = new Set(['available', 'downloading', 'extracting', 'ready', 'started', 'failed', 'present', 'partial', 'moved']);
+    const shown = new Set(['available', 'downloading', 'extracting', 'ready', 'started', 'failed', 'present', 'partial', 'unverified', 'moved']);
     const busyReasons = new Set(['playing', 'cards', 'setup', 'verify', 'runtime', 'update']);
 
     function megabytes(bytes) {
@@ -57,17 +57,20 @@
             start.addEventListener('click', () => { this.act().catch(console.error); });
             el('move-open').addEventListener('click', () => { this.finish().catch(console.error); });
             const s = await this.refresh();
-            if (s && s.eligible && !s.offline && s.state === 'idle') {
-                try {
-                    this.status = await run('check-move-to-show-pc');
-                } catch (error) {
-                    console.error('move: check failed', error);
-                    return;
-                }
-                this.render();
-                await this.follow();
-            }
+            await this.checkIfIdle(s);
             this.watch();
+        },
+
+        async checkIfIdle(s) {
+            if (!s || !s.eligible || s.offline || s.state !== 'idle') return;
+            try {
+                this.status = await run('check-move-to-show-pc');
+            } catch (error) {
+                console.error('move: check failed', error);
+                return;
+            }
+            this.render();
+            await this.follow();
         },
 
         async refresh() {
@@ -85,8 +88,10 @@
             if (!this.status || !shown.has(this.status.state) || this.status.state === 'started') return;
             setTimeout(async () => {
                 if (!this.polling && !this.finishing) {
+                    const offeredFreshCopy = this.status.state === 'unverified';
                     if (busyReasons.has(this.blocked)) this.blocked = '';
-                    await this.refresh();
+                    const s = await this.refresh();
+                    if (offeredFreshCopy) await this.checkIfIdle(s);
                 }
                 this.watch();
             }, 1000);
@@ -137,6 +142,7 @@
                 const reply = await run('finish-move-to-show-pc');
                 if (!reply || !reply.started) {
                     this.blocked = (reply && reply.blocked) || 'start';
+                    if (this.blocked === 'unverified') this.blocked = '';
                     this.finishing = false;
                     await this.refresh();
                     return;
@@ -168,11 +174,13 @@
             let text = '';
             if (state === 'present') text = t('move.present', { exe: s.exe });
             else if (state === 'partial') text = t('move.partial', { top: s.top });
+            else if (state === 'unverified') text = t('move.unverified', { top: s.top });
             else if (moved) text = t('move.moved', { exe: s.exe });
             else text = t('move.body', { version: s.version, size: megabytes(s.size) });
             setText('move-text', text);
-            setText('move-stays', state === 'partial' ? '' : t('move.stays'));
-            setText('move-back', state === 'partial' ? '' : t('move.back'));
+            const moveAside = state === 'partial' || state === 'unverified';
+            setText('move-stays', moveAside ? '' : t('move.stays'));
+            setText('move-back', moveAside ? '' : t('move.back'));
 
             const transferring = state === 'downloading' || state === 'extracting';
             put(el('move-progress-row'), 'hidden', !transferring);

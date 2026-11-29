@@ -413,6 +413,7 @@ class Tree:
 
     def old_tree(self):
         skip = VOLATILE + ("show23-pc/fixture-bundle", "show23-pc/fixture-install", "show23-pc/user/properties.json",
+                           "show23-pc/user/verified-show-pc-move.bin",
                            f"show-pc-test-{self.name}", "show-pc.exe", ".show-pc-move")
         return tree_digest(self.top, skip)
 
@@ -611,6 +612,8 @@ def move_and_back(ctx):
                       (name == stem + "show-pc.exe" or name.startswith(stem + "show-pc/"))}
         request = (tree.new_data / "user/migrate-from.txt").read_bytes()
         expect(request, (str(tree.data) + "\r\n").encode("utf-8"))
+        assert (tree.data / "user/verified-show-pc-move.bin").is_file()
+        evidence["verifiedReceipt"] = True
         assert not (tree.top / ".show-pc-move").exists()
         expect(sorted(path.name for path in tree.top.iterdir()),
                sorted(["README.txt", "SHA256SUMS.txt", "manual", "show-pc.exe", "show23-pc", "show23-pc.exe",
@@ -656,11 +659,11 @@ def move_and_back(ctx):
             show_pc.wait_command("get-show23", lambda value: value.get("ready") and not value.get("checkingRuntime"),
                                  timeout=60)
             if process is None:
-                wait_for(lambda: show_pc.evaluate("!document.getElementById('migration-card').hidden && "
-                                                  "document.getElementById('migration-card-text').textContent.length > 0"),
-                         20, "show-pc's import card")
-            time.sleep(1)
-            evidence["showPcCard"] = show_pc.evaluate("document.getElementById('migration-card').textContent")
+                evidence["showPcCard"] = wait_for(lambda: show_pc.evaluate(
+                    "document.getElementById('migration-card').hidden ? '' : "
+                    "document.getElementById('migration-card-text').textContent"), 20, "show-pc's import card")
+            else:
+                evidence["showPcCard"] = show_pc.evaluate("document.getElementById('migration-card').textContent")
             evidence["showPc"] = shot(show_pc, "show-pc-imported")
             for pid in processes_of(tree.new_exe):
                 windows = features.visible_windows(pid)
@@ -821,7 +824,21 @@ def refusals(ctx):
             evidence[label] = failed["error"]
 
         feed.publish(MOVE_REPO, version, good)
-        for cut, placed in (("M1-downloaded", False), ("M2-extracted", False), ("M3-folder-placed", True)):
+        # A complete-looking sibling with no receipt is refused before any launch or migration write.
+        write(tree.new_exe, b"Stand-in for an unknown executable")
+        tree.new_data.mkdir()
+        with tree.page(feed.port) as launcher:
+            move_state(launcher, "present")
+            expect(launcher.command("finish-move-to-show-pc"), {"started": False, "blocked": "unverified"})
+            expect(move_state(launcher, "unverified")["pid"], 0)
+            wait_for(lambda: card_shows(launcher, "download a fresh copy"), 20, "the unverified copy message")
+            assert not (tree.new_data / "user/migrate-from.txt").exists()
+            tree.new_exe.rename(tree.root / "unverified.exe.aside")
+            tree.new_data.rename(tree.root / "unverified-data-aside")
+            move_state(launcher, "available")
+        evidence["missingReceipt"] = "unverified"
+        for cut, placed, changed in (("M1-downloaded", False, False), ("M2-extracted", False, False),
+                                     ("M3-folder-placed", True, True), ("M3-folder-placed", True, False)):
             with tree.page(feed.port, SHOW23_FIXTURE_KILL_AT=cut) as launcher:
                 move_state(launcher, "available")
                 expect(launcher.command("start-move-to-show-pc"), {"started": True, "blocked": ""})
@@ -830,14 +847,22 @@ def refusals(ctx):
             assert (tree.top / ".show-pc-move").is_dir(), cut
             expect(tree.new_data.is_dir(), placed)
             assert not tree.new_exe.exists(), cut
+            if changed:
+                write(tree.new_data / "versions" / version / "show-pc-launcher.exe", b"Changed slot stand-in")
             with tree.page(feed.port) as launcher:
-                status = move_state(launcher, "present" if placed else "available")
-                if placed:
+                status = move_state(launcher, "unverified" if changed else "present" if placed else "available")
+                if changed:
+                    expect(launcher.command("finish-move-to-show-pc"), {"started": False, "blocked": "unverified"})
+                    expect(status["pid"], 0)
+                    wait_for(lambda: card_shows(launcher, "download a fresh copy"), 20, "the recovery refusal")
+                elif placed:
                     wait_for(lambda: card_shows(launcher, "already beside this one"), 20, "the present card")
                     evidence["presentShot"] = shot(launcher, "home-card-present")
             assert not (tree.top / ".show-pc-move").exists(), cut
-            expect(tree.new_exe.is_file(), placed)
-            evidence[cut] = status["state"]
+            expect(tree.new_exe.is_file(), placed and not changed)
+            evidence[cut + ("-changed" if changed else "")] = status["state"]
+            if changed:
+                tree.new_data.rename(tree.root / "changed-data-aside")
         expect((tree.new_data / "user/migrate-from.txt").read_bytes(), (str(tree.data) + "\r\n").encode("utf-8"))
         assert not (tree.new_data / "user/migrated.txt").exists()
 
@@ -862,6 +887,12 @@ def refusals(ctx):
         expect(tree_digest(tree.new_data), data_before)
         expect(tree.old_tree(), old_before)
         expect(tree.saved(), properties_before)
+        tree.new_exe.write_bytes(b"Changed entry stand-in")
+        with tree.page(feed.port) as launcher:
+            move_state(launcher, "present")
+            expect(launcher.command("finish-move-to-show-pc"), {"started": False, "blocked": "unverified"})
+            expect(move_state(launcher, "unverified")["pid"], 0)
+        evidence["changedEntry"] = "unverified"
         evidence.update(partial=partial["state"], present=present["state"], feedRequests=feed.requests)
         return evidence
     finally:
@@ -928,7 +959,7 @@ def main():
     ctx.record("B0", "The bridge package keeps 0.2.8's names, layout and runtime.", lambda: bridge_package(ctx))
     ctx.record("B1", "0.2.8 -> bridge, move to show-pc, import, and back to show23-pc.exe.", lambda: move_and_back(ctx))
     ctx.record("B2", "A bridge crash before confirming goes back to 0.2.8.", lambda: crash_before_confirm(ctx))
-    ctx.record("B3", "Refusals: download prefix, staging collision, SHA256SUMS, ZIP SHA-256, interruptions, existing show-pc.",
+    ctx.record("B3", "Refusals: release validation, staging ownership, missing receipt, and changed recovery or entry files.",
                lambda: refusals(ctx))
     failures = sum(row["result"] != "pass" for row in ctx.results)
     print(f"{len(ctx.results)} cases, {failures} failed")

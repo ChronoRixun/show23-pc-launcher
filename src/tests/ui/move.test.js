@@ -207,12 +207,34 @@ test('move: a failed download says nothing beside was changed and offers Try aga
     assert.equal(view.id('move-start').textContent, 'Try again');
 });
 
+test('move: an unverified copy must be moved aside before downloading a fresh one', async () => {
+    let status = { ...available, state: 'present' };
+    const view = open({
+        'get-move-to-show-pc': () => status,
+        'finish-move-to-show-pc': () => {
+            status = { ...available, state: 'unverified' };
+            return { started: false, blocked: 'unverified' };
+        },
+        'check-move-to-show-pc': () => (status = { ...available })
+    });
+    await view.clock.advance(0);
+    view.id('move-open').click();
+    await view.clock.advance(0);
+    assert.match(view.id('move-text').textContent, /could not verify.*download a fresh copy/i);
+    assert.equal(view.id('move-open').hidden, true);
+    assert.equal(view.id('move-start').hidden, true);
+    status = { ...available, state: 'idle' };
+    await view.clock.advance(1000);
+    assert.equal(view.sent('check-move-to-show-pc'), 1);
+    assert.equal(view.id('move-start').hidden, false);
+});
+
 test('move: every language has the card text', async () => {
     const view = open();
     await view.clock.advance(0);
     const i18n = view.window.LauncherI18n;
     const keys = ['title', 'movedTitle', 'body', 'stays', 'back', 'start', 'open', 'retry', 'downloading', 'extracting',
-                  'starting', 'present', 'partial', 'moved', 'failed', 'blocked.playing', 'blocked.cards', 'blocked.setup',
+                  'starting', 'present', 'partial', 'unverified', 'moved', 'failed', 'blocked.playing', 'blocked.cards', 'blocked.setup',
                   'blocked.verify', 'blocked.runtime', 'blocked.update', 'blocked.offline', 'blocked.exists',
                   'blocked.moving', 'blocked.missing', 'blocked.start', 'blocked.write', 'blocked.unavailable',
                   'blocked.started'];

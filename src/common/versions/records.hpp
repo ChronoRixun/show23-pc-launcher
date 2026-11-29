@@ -61,6 +61,8 @@ namespace versions
     bool safe_relative(std::string_view path);
 
     std::optional<inventory> parse_inventory(std::string_view data);
+    std::optional<inventory> parse_inventory(std::string_view data, std::string_view record_prefix,
+                                             std::string_view expected_launcher);
     std::optional<pointer> parse_pointer(std::string_view data);
     std::optional<request> parse_request(std::string_view data);
     std::string encode(const inventory& value);

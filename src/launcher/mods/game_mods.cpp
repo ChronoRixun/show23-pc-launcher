@@ -341,8 +341,10 @@ namespace game_mods
 
         // Unpack or copy into a staging folder beside the mods, so the final step is a rename.
         const auto staging = make_staging(folder);
-        const auto cleanup = utils::finally([&staging]
+        bool owns_staging{};
+        const auto cleanup = utils::finally([&]
         {
+            if (!owns_staging) return;
             std::error_code ignored;
             std::filesystem::remove_all(staging, ignored);
         });
@@ -354,6 +356,7 @@ namespace game_mods
             {
                 return std::nullopt;
             }
+            owns_staging = true;
         }
         else
         {
@@ -370,7 +373,12 @@ namespace game_mods
             try
             {
                 // Keep the folder's own name as the wrapper, as a zip of it would have.
-                std::filesystem::create_directories(staging);
+                if (!std::filesystem::create_directory(staging))
+                {
+                    error = "The mod staging folder is unsafe or already exists.";
+                    return std::nullopt;
+                }
+                owns_staging = true;
                 const auto wrapper = staging / source.filename();
                 std::filesystem::create_directories(wrapper);
                 for (const auto& entry : std::filesystem::recursive_directory_iterator(source))

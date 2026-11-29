@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include <brand.hpp>
 #include "launcher_move.hpp"
+#include "launcher_move_trust.hpp"
 #include "release_source.hpp"
 #include "versioned_update_files.hpp"
 #include "versioned_start.hpp"
@@ -9,6 +10,7 @@
 
 #include <versions/records.hpp>
 #include <versions/update_fixture.hpp>
+#include <utils/cryptography.hpp>
 #include <utils/finally.hpp>
 #include <utils/flags.hpp>
 #include <utils/http.hpp>
@@ -29,6 +31,7 @@ namespace launcher_move
     namespace
     {
         using release_channel::channel;
+        namespace paths = show23::input_paths;
         constexpr auto sums_name = "SHA256SUMS.txt";
         constexpr auto manifest_name = "launcher.json";
         constexpr auto owner_name = "owner.txt";
@@ -53,6 +56,7 @@ namespace launcher_move
             std::string error;
             unsigned long pid{};
             bool working{};
+            bool verification_failed{};
         };
 
         std::mutex mutex_;
@@ -155,18 +159,26 @@ namespace launcher_move
 
         // An interrupted move: finish one that already published the folder with this launcher's
         // request but not show-pc.exe; otherwise discard the leftovers.
-        void recover(const places& where)
+        bool recover(const places& where)
         {
-            if (!owns_work(where)) return;
+            if (!owns_work(where)) return false;
+            const auto cleanup = utils::finally([&] { remove_work(where); });
             const auto work = where.top / work_folder;
             const auto staged = work / "tree" / brand::move_entry_executable;
-            std::error_code error;
-            if (fs::is_regular_file(staged, error) && !path_present(where.exe) && plain_directory(where.data) &&
-                versions::read_record(where.data / "user" / request_file, record_limit) == encode_request(where.old_root) &&
-                versions::plain_path(staged) && versions::plain_path(where.exe, true) &&
-                move_path(staged, where.exe))
+            if (path_present(where.exe) || !plain_directory(where.data) ||
+                versions::read_record(where.data / "user" / request_file, record_limit) != encode_request(where.old_root))
+                return false;
+            const auto receipt = trust::load(where);
+            // Release the staged executable's pin for the rename. finish() verifies it again at its
+            // final path, holding that pin through CreateProcessW.
+            if (!receipt || !trust::verify(staged, where.data, *receipt))
+            {
+                utils::logger::write("move to show-pc: interrupted move could not be verified");
+                return true;
+            }
+            if (versions::plain_path(where.exe, true) && move_path(staged, where.exe))
                 utils::logger::write("move to show-pc: finished placing {}", utils::string::path_to_utf8(where.exe));
-            remove_work(where);
+            return false;
         }
 
         std::optional<std::string> fetch_small(const std::string& url, std::uint64_t limit)
@@ -236,6 +248,8 @@ namespace launcher_move
         {
             std::ofstream stream;
             std::uint64_t remaining;
+            utils::cryptography::sha256::stream* digest{};
+            std::string* inventory{};
         };
 
         size_t write_entry(void* opaque, mz_uint64, const void* data, size_t size)
@@ -243,8 +257,11 @@ namespace launcher_move
             auto& sink = *static_cast<entry_sink*>(opaque);
             if (size > sink.remaining || stopping_) return 0;
             sink.stream.write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
+            if (!sink.stream) return 0;
+            if (sink.digest) sink.digest->update(data, size);
+            if (sink.inventory) sink.inventory->append(static_cast<const char*>(data), size);
             sink.remaining -= size;
-            return sink.stream ? size : 0;
+            return size;
         }
 
         struct zip_archive
@@ -261,14 +278,17 @@ namespace launcher_move
         };
 
         std::string extract(const fs::path& zip_path, const fs::path& tree, const release& chosen,
-                            const places& where, std::uint64_t& expanded)
+                            const places& where, std::string_view zip_sha256, std::uint64_t& expanded,
+                            trust::receipt& verified)
         {
             std::error_code error;
-            const auto size = fs::file_size(zip_path, error);
+            const auto pinned = paths::inspect(zip_path, false, true);
+            if (pinned.length != chosen.size || paths::sha256(pinned) != zip_sha256)
+                return "The show-pc launcher ZIP does not match its SHA-256.";
             zip_archive archive;
-            if (error || _wfopen_s(&archive.file, zip_path.c_str(), L"rb") != 0 || !archive.file)
+            if (_wfopen_s(&archive.file, zip_path.c_str(), L"rb") != 0 || !archive.file)
                 return "Could not open the show-pc launcher ZIP.";
-            archive.opened = mz_zip_reader_init_cfile(&archive.zip, archive.file, size, 0);
+            archive.opened = mz_zip_reader_init_cfile(&archive.zip, archive.file, pinned.length, 0);
             if (!archive.opened) return "The show-pc launcher download is not a valid ZIP.";
             std::vector<zip_item> items;
             const auto count = mz_zip_reader_get_num_files(&archive.zip);
@@ -290,22 +310,32 @@ namespace launcher_move
             const auto available = fs::space(where.top, error).available;
             if (error || !versioned_update_files::has_space(available, 0, plan.expanded))
                 return "There is not enough disk space beside this launcher for the show-pc launcher.";
+            const auto inventory_target = where.data_name + "/versions/" + chosen.version + "/version.txt";
+            std::string inventory;
+            utils::cryptography::sha256::stream entry_digest;
+            std::uint64_t entry_size{};
             for (const auto& file : plan.files)
             {
                 if (stopping_) return "The move was cancelled.";
+                const auto is_entry = file.target == brand::move_entry_executable;
+                const auto is_inventory = file.target == inventory_target;
+                if (is_inventory && file.size > trust::inventory_limit)
+                    return "The show-pc launcher ZIP has no matching sealed version inventory.";
                 const auto target = tree / utils::string::utf8_to_path(file.target);
                 fs::create_directories(target.parent_path(), error);
                 if (error || !versions::plain_path(target, true) || path_present(target))
                     return "Could not create " + file.target + " for the show-pc launcher.";
-                entry_sink output{std::ofstream(target, std::ios::binary), file.size};
+                entry_sink output{std::ofstream(target, std::ios::binary), file.size,
+                                  is_entry ? &entry_digest : nullptr, is_inventory ? &inventory : nullptr};
                 if (!output.stream ||
                     !mz_zip_reader_extract_to_callback(&archive.zip, static_cast<mz_uint>(file.item), write_entry, &output, 0) ||
                     output.remaining || !output.stream.flush())
                     return "Could not extract " + file.target + " from the show-pc launcher ZIP.";
+                if (is_entry) entry_size = file.size;
             }
-            const auto inventory = tree / where.data_name / "versions" / chosen.version / "version.txt";
-            if (!inventory_header(versions::read_record(inventory, 2 * 1024 * 1024), chosen.version))
-                return "The show-pc launcher ZIP has no matching version inventory.";
+            if (!entry_size || !trust::parse_inventory(inventory, chosen.version))
+                return "The show-pc launcher ZIP has no matching sealed version inventory.";
+            verified = {chosen.version, entry_digest.finish_hex(), versions::sha256(inventory), entry_size};
             return {};
         }
 
@@ -364,7 +394,10 @@ namespace launcher_move
 
             const auto tree = work / "tree";
             std::uint64_t expanded{};
-            if (auto failure = extract(zip, tree, chosen, where, expanded); !failure.empty()) return failure;
+            trust::receipt verified;
+            if (auto failure = extract(zip, tree, chosen, where, sha256, expanded, verified); !failure.empty()) return failure;
+            if (!trust::verify(tree / brand::move_entry_executable, tree / where.data_name, verified))
+                return "Could not verify the extracted show-pc launcher against its release inventory.";
             const auto user = tree / where.data_name / "user";
             fs::create_directories(user, error);
             if (error || !versions::write_record(user / request_file, encode_request(where.old_root)))
@@ -372,6 +405,7 @@ namespace launcher_move
             versions::fixture::kill_at(where.old_root, "M2-extracted");
 
             if (present(where) != presence::none) return "exists";
+            if (!trust::save(where, verified)) return "Could not save the verified show-pc launcher receipt.";
             if (!move_path(tree / where.data_name, where.data))
                 return "Could not place the show-pc folder beside this launcher.";
             versions::fixture::kill_at(where.old_root, "M3-folder-placed");
@@ -416,19 +450,13 @@ namespace launcher_move
             return false;
         }
 
-        bool moving_now()
-        {
-            std::lock_guard lock(mutex_);
-            return state_.working;
-        }
-
         // Once a run: an interrupted move's leftovers, before the card says what is beside.
         void recover_leftovers()
         {
             static std::once_flag once;
             std::call_once(once, []
             {
-                try { recover(locate()); }
+                try { if (recover(locate())) state_.verification_failed = true; }
                 catch (const std::exception& error) { utils::logger::write("move to show-pc: {}", error.what()); }
             });
         }
@@ -459,10 +487,11 @@ namespace launcher_move
     {
         if (!eligible() || offline()) return;
         std::lock_guard lock(mutex_);
-        if (stopping_ || state_.working || state_.state == "ready" || state_.state == "started") return;
+        if (stopping_ || state_.working || state_.state == "started") return;
         const auto where = locate();
-        recover(where);
+        if (recover(where)) state_.verification_failed = true;
         if (present(where) != presence::none) return;
+        state_.verification_failed = false;
         state_.state = "checking";
         queue_locked([]
         {
@@ -518,8 +547,18 @@ namespace launcher_move
         if (stopping_ || state_.working) return "moving";
         if (state_.state == "started") return "started";
         const auto where = locate();
-        if (present(where) != presence::complete) return "missing";
+        recover_leftovers();
+        if (present(where) != presence::complete) return state_.verification_failed ? "unverified" : "missing";
         if (const auto reason = busy ? busy() : nullptr) return reason;
+        const auto receipt = trust::load(where);
+        const auto pins = receipt ? trust::verify(where.exe, where.data, *receipt) : std::nullopt;
+        if (!pins || !trust::clear_entry_directory(where.exe))
+        {
+            state_.verification_failed = true;
+            utils::logger::write("move to show-pc: the launcher beside this one could not be verified");
+            return "unverified";
+        }
+        state_.verification_failed = false;
         const auto user = where.data / "user";
         if (!moved(where) && !path_present(user / request_file) && !path_present(user / done_file))
         {
@@ -554,13 +593,14 @@ namespace launcher_move
     {
         const auto where = locate();
         const auto here = eligible();
-        if (here && !moving_now()) recover_leftovers();
+        std::lock_guard lock(mutex_);
+        if (here && !state_.working) recover_leftovers();
         const auto found = here ? present(where) : presence::none;
         const auto done = here && found == presence::complete && moved(where);
-        std::lock_guard lock(mutex_);
         std::string state = state_.state;
         if (!here) state = "unavailable";
         else if (state == "started" || state_.working) {}
+        else if (state_.verification_failed) state = found == presence::none ? "idle" : "unverified";
         else if (done) state = "moved";
         else if (found == presence::complete) { if (state != "ready") state = "present"; }
         else if (found == presence::partial) state = "partial";

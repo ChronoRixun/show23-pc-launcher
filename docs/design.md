@@ -43,8 +43,13 @@ Release 0.3.0 offers players a move to the show-pc launcher ([launcher_move.hpp]
 - The card appears when the show-pc launcher's repository has a release on this launcher's update channel, or when a show-pc launcher is already beside this one. Offline mode never looks for one.
 - The move is refused while Play, card import, Setup, Verify Files, a runtime check or change, or a launcher update download is active.
 - The release's `launcher.json`, `SHA256SUMS.txt` and portable ZIP are checked as this launcher checks its own updates. Downloads are allowed only from that one repository's release files.
+- The bridge records the downloaded package's entry executable hash and sealed slot inventory hash in a receipt protected by Windows for this user and installation. Fresh launches, Open, and interrupted-move recovery verify the entry executable and the complete slot against that receipt. The bridge holds the verified files open through process creation. An unverified copy can be moved aside to download a fresh one.
 - The launcher extracts `show-pc.exe` and the `show-pc` folder into `.show-pc-move` beside `show23-pc.exe`, then moves them into place. An existing `show-pc.exe` or `show-pc` folder is never replaced. The staging folder has an ownership record with the absolute path of the old data folder. The launcher leaves a pre-existing staging folder alone unless that record matches. At the next start it cleans up an interrupted move it owns, or finishes placing the executable if the new data folder is already in place.
 - `show-pc\user\migrate-from.txt` names this launcher's data folder: the portable `show23-pc` folder, or `%LOCALAPPDATA%\show23-pc` when not portable.
 - The launcher starts `show-pc.exe` and closes, so its two named mutexes are gone within seconds; the show-pc import waits up to 60 seconds for them. A close that stalls ends the process after 40 seconds.
-- When `show-pc\user\migrated.txt` records a finished import of this data folder, this launcher's next start sets `launcher-auto-shortcuts` to `false`. Nothing else in its own folder, its properties or the game install changes.
+- When `show-pc\user\migrated.txt` records a finished import of this data folder, this launcher's next start sets `launcher-auto-shortcuts` to `false`.
 - A test instance uses `show-pc-test-<name>` for the show-pc folder and passes its test-instance flags to `show-pc.exe`.
+
+## Content-pack ZIP limits
+
+An imported ZIP can contain up to 32,768 entries, expand to at most 4 GiB for one file and 16 GiB overall, and must leave 1 GiB free on the destination volume. The launcher checks those limits before extraction, checks the bytes and the reserve while writing, and removes a refused import's staging directory.

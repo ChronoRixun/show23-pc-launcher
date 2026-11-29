@@ -165,7 +165,13 @@ namespace versions
 
     std::optional<inventory> parse_inventory(const std::string_view bytes)
     {
-        const auto input = parse_text(bytes, LAUNCHER_BRAND_RECORD_PREFIX " version 1", 2 * 1024 * 1024);
+        return parse_inventory(bytes, LAUNCHER_BRAND_RECORD_PREFIX, launcher_exe);
+    }
+
+    std::optional<inventory> parse_inventory(const std::string_view bytes, const std::string_view record_prefix,
+                                             const std::string_view expected_launcher)
+    {
+        const auto input = parse_text(bytes, std::string(record_prefix) + " version 1", 2 * 1024 * 1024);
         if (!input || input->lines.size() < 5 || input->lines.size() > 8196) return {};
         const auto version = field(input->lines[1], "version");
         const auto channel = field(input->lines[2], "channel");
@@ -193,7 +199,7 @@ namespace versions
             entry.sha256 = row->substr(0, 64);
             value.files.push_back(std::move(entry));
         }
-        if (!paths.contains(launcher_exe)) return {};
+        if (!paths.contains(lowercase(expected_launcher))) return {};
         for (const auto& path : paths)
             for (auto at = path.find('/'); at != path.npos; at = path.find('/', at + 1))
                 if (paths.contains(path.substr(0, at))) return {};

@@ -242,7 +242,8 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/commands/game_status.cpp",
        "./src/launcher/updater/versioned_update_files.cpp", "./src/launcher/updater/release_channel.cpp",
        "./src/launcher/updater/release_resolver.cpp", "./src/launcher/updater/part_manifest.cpp",
-       "./src/launcher/updater/launcher_move_rules.cpp",
+       "./src/launcher/updater/launcher_move_rules.cpp", "./src/launcher/updater/launcher_move_trust.cpp",
+       "./src/launcher/tools/archive.cpp",
        "./src/launcher/support/redact.cpp", "./src/launcher/support/report_rules.cpp",
        "./src/launcher/show23/sfo.cpp", "./src/launcher/show23/package_header.cpp",
        "./src/launcher/show23/input_paths.cpp", "./src/launcher/show23/input_checks.cpp",
@@ -254,7 +255,7 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/updater/bundled_runtime.cpp"}
 includedirs {"./src/common", "./src/tests", "./src/launcher", "%{prj.location}/src", path.join(dependencies.basePath, "rapidjson/include")}
 defines {"RAPIDJSON_HAS_STDSTRING", "NOMINMAX"}
-links {"common"}
+links {"common", "crypt32"}
 libtomcrypt.import()
 libtommath.import()
 miniz.import()
