@@ -6,6 +6,8 @@ A Windows launcher for playing your own copy of MLB The Show 23 (PS4, `CUSA35521
 
 The release includes Setup, Play, Diamond Dynasty against the local server and optional special-card import. Read [Known limits](#known-limits) before you start.
 
+**New players:** start with the [show-pc launcher 1.0.0](https://github.com/ChronoRixun/show-pc-launcher/releases), one launcher with a tile per game. This launcher keeps working.
+
 ## For players
 
 ### What you need
@@ -28,7 +30,7 @@ The first native release, 0.2.0, used a fresh ZIP and a new game install. Native
 
 ### Moving to the show-pc launcher
 
-From 0.3.0, Home offers a move to the show-pc launcher, the new launcher for this game and, later, other games. The card appears once a show-pc launcher release is available on your update channel. Nothing happens until you press **Move to show-pc launcher**. The move downloads and checks the show-pc launcher, places `show-pc.exe` and a `show-pc` folder beside `show23-pc.exe`, opens it and closes this launcher. The show-pc launcher brings over your settings and uses your game install where it is: nothing in the install is copied or moved.
+From 0.3.0-beta.1 (Beta channel), Home offers a move to the show-pc launcher, the new launcher for this game and, later, other games. The card appears once a show-pc launcher release is available on your update channel. Nothing happens until you press **Move to show-pc launcher**. The move downloads and checks the show-pc launcher, places `show-pc.exe` and a `show-pc` folder beside `show23-pc.exe`, opens it and closes this launcher. The show-pc launcher brings over your settings and uses your game install where it is: nothing in the install is copied or moved.
 
 This launcher stays installed and stops recreating its shortcuts. To go back, close the show-pc launcher and open `show23-pc.exe`. Going back works until the show-pc launcher installs a newer engine and server and you play with them. The move waits while you play, import cards, set up, verify files or change the engine and server, and it never replaces a `show-pc.exe` or `show-pc` folder that is already there.
 
@@ -46,7 +48,7 @@ Diamond Dynasty uses the local server account. You start with a 26-player squad 
 
 Without an import you have the Live roster cards from your game files, with player photos where the game has them. **Import special cards** on the Home page (also offered after setup) adds the special cards:
 
-- Your own PC downloads the card list, and only the pictures your game files lack, from the publisher's public website (`mlb23.theshow.com`). That is about 35 MB and takes about 5 minutes.
+- Your own PC downloads the card list, and only the pictures your game files lack, from the publisher's public website (`mlb23.theshow.com`). With the 1.21 update it usually takes a few minutes. Without it, most pictures must be downloaded, so a first import can take about an hour.
 - It adds about 1,775 special cards with their designed art, mostly taken from your own 1.21 update files, and 40 event packs (Chase Packs, Diamond Duos and the Lou Gehrig Day pack).
 - About 211 special cards are left out because they could not be matched to a player in the game's roster.
 - Stop the game first, and turn off Offline mode. You can cancel; finished pages are kept and the next run continues. **Update special cards** runs it again later.
@@ -74,9 +76,7 @@ Back up `data\profiles` together with the install's `manifests` folder to keep y
 
 - Frame rate: menus run smoothly, but games have small stutters and do not hold a steady 60 frames a second.
 - A full CPU game has not yet been played from start to finish in the release build.
-- The Captain card feature is unverified.
 - About 211 special cards are left out of the import because they could not be matched to a roster player.
-- Choice packs are not supported.
 - The game engine targets 64-bit Windows. Trophy tracking is off in this release.
 - You need your own legally obtained copy of the game. Nothing here contains game files or card art.
 
