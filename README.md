@@ -1,5 +1,7 @@
 # show23-pc launcher
 
+> **This launcher is retired.** Use the [show-pc launcher](https://github.com/ChronoRixun/show-pc-launcher/releases/latest) instead: it includes MLB The Show 23 (and 20, 24 and 26) and gets all new updates. This repository is archived; its releases stay available, and existing copies keep working.
+
 ![Night Game artwork](docs/social-preview.png)
 
 A Windows launcher for playing your own copy of MLB The Show 23 (PS4, `CUSA35521`) on PC. It sets the game up from your own game files, starts the bundled native game engine and a small local server that stands in for the retired Diamond Dynasty online service, and can import the special cards from the publisher's public website on request. The launcher never downloads or distributes game files.
